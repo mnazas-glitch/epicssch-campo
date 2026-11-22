@@ -22,6 +22,8 @@
   intensificada ante desastres (tipo VID) y la investigación perifocal de
   Vacunación EIP (tipo PERIFOCO: caso índice y viviendas con sus miembros; tipo
   VACUNACION: registro de vacunación por persona, con sus dosis, desde el 16-oct-2026).
+  Vigilancia IAAS (tipo IAAS: ficha de investigación de la Resolución 408, dibujada
+  desde el esquema que trae la configuración, desde el 21-nov-2026).
   Fuente: EPICSSCH_APP/tablero_campo/ (se publica copiando esta carpeta).
 -->
 <style>
@@ -141,6 +143,9 @@ details.sind[open] summary::after{content:"\2212"}
   .rdv-cara:last-child{break-after:auto;page-break-after:auto}
   .rdv *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+label.f.inf,.inf{color:#b45309;font-weight:700}
+.infm{font-size:.7em;border:1px solid #b45309;border-radius:8px;padding:0 5px;text-transform:uppercase;font-weight:700}
+.seg.wrap{flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -155,7 +160,7 @@ details.sind[open] summary::after{content:"\2212"}
 /* ============================================================================
    MOTOR COMÚN (almacenamiento cifrado, clave de acceso, exportación cifrada)
    ========================================================================== */
-const APP_VERSION = "1.4.9";
+const APP_VERSION = "1.4.13";
 const CFG_SCHEMA = "epicssch.campo.config";
 const PKG_SCHEMA = "epicssch.campo.paquete";
 const CIF_SCHEMA = "epicssch.campo.cifrado";
@@ -179,7 +184,7 @@ function canon(v) {           // JSON con claves ordenadas: misma huella en cual
 // Los registros viejos de Brotes no traen cfg.
 const cfgId = c => c ? (c.ref || c.codbrote) : null;
 const regCfg = r => r.cfg || r.codbrote;
-const etiquetaCfg = c => c.tipo === "VID" ? "Desastre · " + c.unidad : c.tipo === "PERIFOCO" ? "Perifoco · " + c.localidad.comunidad : c.tipo === "VACUNACION" ? "Vacunación · " + c.jornada.instalacion.abrev : c.codbrote;
+const etiquetaCfg = c => c.tipo === "IAAS" ? "IAAS · " + c.instalacion.nombre : c.tipo === "VID" ? "Desastre · " + c.unidad : c.tipo === "PERIFOCO" ? "Perifoco · " + c.localidad.comunidad : c.tipo === "VACUNACION" ? "Vacunación · " + c.jornada.instalacion.abrev : c.codbrote;
 async function sha256hex(txt) { const h = await crypto.subtle.digest("SHA-256", te.encode(txt)); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join(""); }
 
 // ── IndexedDB (con respaldo en memoria si el navegador la niega) ──────────────
@@ -356,7 +361,8 @@ const TABS = {
   BROTE: [["lista", "Entrevistas"], ["analisis", "Análisis preliminar"], ["enviar", "Enviar"], ["brotes", "Brotes y eventos"]],
   VID: [["dias", "Días"], ["senales", "Señales"], ["puntos", "Puntos"], ["enviar", "Enviar"], ["brotes", "Brotes y eventos"]],
   PERIFOCO: [["caso", "Caso índice"], ["viviendas", "Viviendas"], ["enviar", "Enviar"], ["brotes", "Brotes y eventos"]],
-  VACUNACION: [["personas", "Personas"], ["enviar", "Enviar"], ["brotes", "Brotes y eventos"]]
+  VACUNACION: [["personas", "Personas"], ["enviar", "Enviar"], ["brotes", "Brotes y eventos"]],
+  IAAS: [["fichas", "Fichas"], ["enviar", "Enviar"], ["brotes", "Brotes y eventos"]]
 };
 function pintarTabs(c) {
   const t = c ? (TABS[c.tipo] || TABS.BROTE) : [["brotes", "Brotes y eventos"]];
@@ -368,6 +374,7 @@ function ponerFab(c) {
   let txt = null;
   if (c && !Estado.editando) {
     if (c.tipo === "VID") txt = { dias: "+ Capturar un día", senales: "+ Nueva señal", puntos: "+ Punto nuevo" }[Estado.tab] || null;
+    else if (c.tipo === "IAAS") txt = Estado.tab === "fichas" ? "+ Nueva ficha" : null;
     else if (c.tipo === "VACUNACION") txt = Estado.tab === "personas" && !Estado.vcRdv ? "+ Persona" : null;
     else if (c.tipo === "PERIFOCO") txt = Estado.tab === "viviendas" ? "+ Nueva vivienda" : (Estado.tab === "caso" && !regsDe(c, "CASO").length) ? "+ Caso índice" : null;
     else if (Estado.tab === "lista") txt = "+ Nueva entrevista";
@@ -384,13 +391,15 @@ async function pintar() {
   $("#hdr_brote").textContent = c ? etiquetaCfg(c) : "";
   if (!bloq || !desbloqueado) { $("#fab").classList.add("oculto"); return bloq ? pantallaAbrir() : pantallaCrearClave(); }
   pintarTabs(c); ponerFab(c);
-  if (Estado.editando) return c.tipo === "VID" ? pantallaVidEdicion() : c.tipo === "PERIFOCO" ? pantallaPfEdicion() : c.tipo === "VACUNACION" ? pantallaVcEdicion() : pantallaEntrevista();
+  if (Estado.editando) return c.tipo === "IAAS" ? pantallaIaEdicion() : c.tipo === "VID" ? pantallaVidEdicion() : c.tipo === "PERIFOCO" ? pantallaPfEdicion() : c.tipo === "VACUNACION" ? pantallaVcEdicion() : pantallaEntrevista();
   const P = c && c.tipo === "VID"
     ? { dias: pantallaDias, senales: pantallaSenales, puntos: pantallaPuntos, enviar: pantallaEnviarVid, brotes: pantallaBrotes }
     : c && c.tipo === "PERIFOCO"
     ? { caso: pantallaPfCaso, viviendas: pantallaPfViviendas, enviar: pantallaEnviarPf, brotes: pantallaBrotes }
     : c && c.tipo === "VACUNACION"
     ? { personas: pantallaVcPersonas, enviar: pantallaEnviarVc, brotes: pantallaBrotes }
+    : c && c.tipo === "IAAS"
+    ? { fichas: pantallaIaFichas, enviar: pantallaEnviarIa, brotes: pantallaBrotes }
     : { lista: pantallaLista, analisis: pantallaAnalisis, enviar: pantallaEnviar, brotes: pantallaBrotes };
   P[Estado.tab]();
 }
@@ -437,10 +446,11 @@ function confirmar(texto, boton, fn) {      // confirmación dentro de la págin
 
 /* ── Brotes y eventos cargados en el equipo ───────────────────────────────── */
 function pantallaBrotes() {
-  const filas = Estado.cfgs.map(c => `<div class="it"><div class="tx"><b>${esc(c.tipo === "VID" || c.tipo === "PERIFOCO" || c.tipo === "VACUNACION" ? c.nombre : c.codbrote)}</b><span class="small muted">${c.tipo === "VID"
+  const filas = Estado.cfgs.map(c => `<div class="it"><div class="tx"><b>${esc(c.tipo === "VID" || c.tipo === "PERIFOCO" || c.tipo === "VACUNACION" || c.tipo === "IAAS" ? c.nombre : c.codbrote)}</b><span class="small muted">${c.tipo === "VID"
       ? `Vigilancia ante desastres · Unidad ${esc(c.unidad)} · ${(c.puntos || []).length} puntos`
       : c.tipo === "PERIFOCO" ? `Perifoco · ${esc(c.evento.label)} · ${esc(c.localidad.corregimiento)} · ${esc(c.ref)}`
       : c.tipo === "VACUNACION" ? `Registro de vacunación · ${esc(c.jornada.modalidad.label)} · ${esc(c.ref)}`
+      : c.tipo === "IAAS" ? `Fichas de IAAS (Resolución 408) · ${esc(c.instalacion.nombre)} · ${esc(c.ref)}`
       : `${esc(c.nombre || c.evento)} · ${esc(c.evento)}`}</span></div>
      ${cfgId(c) === Estado.activo ? `<span class="pill">Activo</span>` : `<button class="btn" data-act="${esc(cfgId(c))}" type="button">Usar</button>`}</div>`).join("");
   $("#app").innerHTML = `${avisoInstalar()}<div class="card"><h2>Brotes y eventos en este equipo</h2>
@@ -469,6 +479,9 @@ $("#file_cfg").onchange = async e => {
     } else if (c.tipo === "VACUNACION") {
       if (!c.ref || !c.jornada || !c.jornada.instalacion || !c.catalogos || !Array.isArray(c.catalogos.vacunas) || !c.paquete)
         throw new Error("Al archivo de la jornada le faltan datos: descárguelo de nuevo en la app.");
+    } else if (c.tipo === "IAAS") {
+      if (!c.ref || !c.instalacion || !c.esquema || !c.esquema.general || !c.esquema.especificos || !c.esquema.cierre || !c.paquete)
+        throw new Error("Al archivo de IAAS le faltan datos: descárguelo de nuevo en la app.");
     } else if (c.tipo && c.tipo !== "BROTE") {
       // Un cuestionario que esta versión no conoce: no es un brote sin código, es un tablero viejo.
       throw new Error(`Ese archivo es de un cuestionario (${c.tipo}) que esta versión del tablero (${APP_VERSION}) no conoce. Con internet, cierre y vuelva a abrir el tablero para tomar la versión nueva, y cárguelo de nuevo.`);
@@ -478,7 +491,7 @@ $("#file_cfg").onchange = async e => {
     Estado.cfgs = Estado.cfgs.filter(x => cfgId(x) !== cfgId(c)).concat([c]);
     Estado.activo = cfgId(c);
     await DB.put("cfg", Estado.cfgs, "brotes"); await DB.put("cfg", Estado.activo, "activo");
-    Estado.tab = ""; Estado.aviso = (c.tipo === "VID" ? `Evento ${c.nombre}, unidad ${c.unidad}, cargado` : c.tipo === "PERIFOCO" || c.tipo === "VACUNACION" ? `${c.nombre} cargado` : `Brote ${c.codbrote} cargado`) + (previo ? " (actualizado)." : "."); pintar();
+    Estado.tab = ""; Estado.aviso = (c.tipo === "VID" ? `Evento ${c.nombre}, unidad ${c.unidad}, cargado` : c.tipo === "PERIFOCO" || c.tipo === "VACUNACION" || c.tipo === "IAAS" ? `${c.nombre} cargado` : `Brote ${c.codbrote} cargado`) + (previo ? " (actualizado)." : "."); pintar();
   } catch (err) { const m = $("#msg"); if (m) m.innerHTML = `<div class="aviso bad">${esc(err.message || "No se pudo leer el archivo.")}</div>`; }
 };
 
@@ -505,6 +518,7 @@ $("#btn_nueva").onclick = () => {
   if (c.tipo === "VID") return nuevoVid(c);
   if (c.tipo === "PERIFOCO") return nuevoPf(c, Estado.tab === "viviendas" ? "VIVIENDA" : "CASO");
   if (c.tipo === "VACUNACION") return nuevoVc(c);
+  if (c.tipo === "IAAS") return nuevoIa(c);
   Estado.editando = { uuid: uuid(), codbrote: c.codbrote, estado: "BORRADOR", rol: null, enfermo: null, entrevistador: Estado.entrevistador,
     fecha_entrevista: hoyISO(), hora_entrevista: ahoraHM(), creado: new Date().toISOString(),
     persona: {}, lugar: {}, tiempo: {}, clinica: { sintomas: {} }, exposiciones: {}, laboratorio: {}, observaciones: "" };
@@ -1456,6 +1470,293 @@ function pantallaEnviarPf() {
 }
 
 /* ============================================================================
+   IAAS (tipo IAAS) — ficha de investigación de la Resolución 408, 21-nov-2026
+   El cuestionario NO está escrito aquí: se dibuja leyendo el esquema que trae la
+   configuración (c.esquema, el mismo iaas_408/ficha_iaas_408.json de la app).
+   Orden de la norma: formulario general, tipo de IAAS y su formulario específico
+   con laboratorio, medidas, clasificación e investigador.
+   Los datos indispensables para los informes van en otro color. No impiden
+   guardar ni enviar: salen como aviso de pendiente (regla de la app:
+   iaas408_pendientes en funciones_iaas_408.R). Lo único que se exige es el
+   nombre o la identificación, porque sin ellos la app no puede enlazar la ficha.
+   Modelo del 22-nov-2026 (versión 1.4.13): cada registro es UNA infección. Las
+   infecciones de una misma hospitalización comparten `id_ingreso` y la ficha
+   general (los campos que el esquema marca con nivel "ingreso"): al guardar una,
+   su ficha general se copia a las demás, igual que hace la app.
+   ========================================================================== */
+const IA_FORMS = ["navmi", "its_cvc", "itu_cup", "isq", "otras"];
+const IA_SN = [["si", "Sí"], ["no", "No"]];
+const iaId = k => "ia_" + k.replace(/[^A-Za-z0-9]/g, "_");
+const iaVacio = v => v == null || v === "" || (Array.isArray(v) && !v.length);
+const iaTitulo = (c, form) => ((c.esquema.tipos_formulario || []).find(t => t.id === form) || { titulo: "" }).titulo;
+function iaSecciones(c, form) {
+  const e = c.esquema, s = e.general.secciones.map(x => ({ ...x, bloque: "general" }));
+  if (IA_FORMS.includes(form)) {
+    s.push(...e.especificos[form].secciones.map(x => ({ ...x, bloque: form })));
+    s.push(...e.cierre.secciones.map(x => ({ ...x, bloque: "cierre" })));
+  }
+  return s;
+}
+function iaOps(c, campo, form) {
+  let ops = campo.ops_por_formulario ? campo.ops_por_formulario[form] : campo.ops;
+  if (ops === "@catalogo_oficial") ops = (c.catalogos && c.catalogos.oficial_otras) || [];
+  return (ops || []).map(o => Array.isArray(o) ? o : [o, o]);
+}
+// El ingreso de un registro. Uno hecho antes de la 1.4.13 es su propio ingreso.
+const iaIngreso = r => (r.ficha && r.ficha.id_ingreso) || r.uuid;
+// Los campos de la ficha general que son del ingreso y no de la infección.
+function iaCamposIngreso(c) {
+  const ids = [];
+  for (const s of c.esquema.general.secciones) for (const x of (s.campos || [])) if (s.nivel === "ingreso" || x.nivel === "ingreso") ids.push(x.id);
+  return [...new Set(ids)];
+}
+const iaHermanas = (c, r) => regsDe(c, "FICHA").filter(x => x.uuid !== r.uuid && iaIngreso(x) === iaIngreso(r));
+function iaCalcular(f) {
+  const a = f.fecha_ingreso, b = f.fecha_inicio_sintomas;
+  f.dias_intrahospitalarios = a && b && b >= a ? Math.round((new Date(b) - new Date(a)) / 86400000) : null;
+  return f;
+}
+// Qué le falta a la ficha para entrar a los informes. Un caso descartado no entra.
+function iaPendientes(c, f) {
+  const out = [];
+  if (String(f.criterio_caso || "").toLowerCase() === "descartado") return out;
+  const form = IA_FORMS.includes(f.formulario) ? f.formulario : null;
+  if (!form) out.push({ id: "formulario", et: "Tipo de IAAS" });
+  const defs = form ? iaOps(c, { ops_por_formulario: c.esquema.cierre.secciones.find(s => s.id === "clasificacion").campos.find(x => x.id === "definicion_caso").ops_por_formulario }, form).map(o => o[0]) : [];
+  for (const s of iaSecciones(c, form)) {
+    for (const campo of (s.campos || [])) {
+      if (!campo.informe || !campo.informe.length) continue;
+      if (campo.si && f[campo.si.campo] !== campo.si.igual) continue;
+      if (campo.solo_formulario && !campo.solo_formulario.includes(form)) continue;
+      if (campo.id === "muestras") {
+        const tiene = (f.muestras || []).some(m => m && String(m.microorganismo || "").trim());
+        if (!tiene && f.sin_muestra !== "si") out.push({ id: "muestras", et: "Microorganismo aislado (o marcar que no se tomó muestra)" });
+        continue;
+      }
+      if (campo.id === "localizacion" && !iaVacio(f.definicion_caso)) continue;
+      if (campo.id === "sala_dispositivo" && form === "its_cvc" && defs.indexOf(f.definicion_caso) === 1) continue;
+      if (iaVacio(f[campo.id])) out.push({ id: campo.id, et: campo.et });
+    }
+  }
+  return out;
+}
+function validarIa(c, r) {
+  const f = r.ficha, e = [], a = [];
+  if (iaVacio(f.nombre) && iaVacio(f.identificacion)) e.push("Anote el nombre o la identificación del paciente: sin uno de los dos la app no puede enlazar la ficha.");
+  const p = iaPendientes(c, f);
+  if (p.length) a.push("Pendiente para el informe (se puede guardar y enviar así): " + p.map(x => x.et).join("; ") + ".");
+  return { e, a, pend: p.length };
+}
+function nuevoIa(c) {
+  const id = uuid();
+  Estado.editando = { uuid: id, cfg: cfgId(c), tipo_reg: "FICHA", estado: "BORRADOR", entrevistador: Estado.entrevistador, creado: new Date().toISOString(),
+    ficha: { id_ingreso: uuid(), formulario: "", factores: {}, investigador: Estado.entrevistador || "", fecha_investigacion: hoyISO(),
+      localizacion: [], signos_sintomas: [], movimientos: [], dispositivos: [], muestras: [], medidas: [] } };
+  pintar(); window.scrollTo(0, 0);
+}
+// Otra infección de la misma hospitalización: hereda la ficha general y nace vacía en lo demás.
+function otraInfeccionIa(c, r) {
+  const f = r.ficha, n = { id_ingreso: iaIngreso(r), formulario: "", factores: {}, investigador: Estado.entrevistador || f.investigador || "", fecha_investigacion: hoyISO(),
+    localizacion: [], signos_sintomas: [], movimientos: [], dispositivos: [], muestras: [], medidas: [] };
+  for (const k of iaCamposIngreso(c)) if (!iaVacio(f[k])) n[k] = structuredClone(f[k]);
+  Estado.editando = { uuid: uuid(), cfg: cfgId(c), tipo_reg: "FICHA", estado: "BORRADOR", entrevistador: Estado.entrevistador, creado: new Date().toISOString(), ficha: n };
+  pintar(); window.scrollTo(0, 0);
+}
+function iaRotulo(campo, para) {
+  const inf = campo.informe && campo.informe.length;
+  return `<label class="f${inf ? " inf" : ""}"${para ? ` for="${para}"` : ""}>${esc(campo.et)}${inf ? ` <span class="infm" title="Indispensable para: ${esc(campo.informe.join(", "))}">informe</span>` : ""}</label>`;
+}
+function iaEntrada(c, campo, ruta, v, form, rotulo) {
+  const id = iaId(ruta), val = v == null ? "" : v;
+  if (campo.tipo === "si_no") return rotulo + seg("ia:" + ruta, IA_SN, val);
+  if (campo.tipo === "opcion") {
+    const ops = iaOps(c, campo, form);
+    if (val !== "" && !ops.some(o => o[0] === val)) ops.push([val, val]);
+    return rotulo + `<select id="${id}" data-k="${ruta}"><option value="">Elija</option>${ops.map(o => `<option value="${esc(o[0])}" ${o[0] === val ? "selected" : ""}>${esc(o[1])}</option>`).join("")}</select>`;
+  }
+  if (campo.tipo === "multi") return rotulo + `<div class="seg wrap">${iaOps(c, campo, form).map(o =>
+    `<button type="button" data-chk="${ruta}" data-v="${esc(o[0])}" aria-pressed="${(v || []).includes(o[0])}">${esc(o[1])}</button>`).join("")}</div>`;
+  if (campo.tipo === "fecha") return rotulo + `<input type="date" id="${id}" data-k="${ruta}" value="${esc(val)}">`;
+  if (campo.tipo === "hora") return rotulo + `<input type="time" id="${id}" data-k="${ruta}" value="${esc(val)}">`;
+  if (campo.tipo === "entero" || campo.tipo === "decimal") return rotulo + `<input type="number" id="${id}" data-k="${ruta}" inputmode="decimal" step="${campo.tipo === "entero" ? 1 : "any"}" min="0" value="${esc(val)}">`;
+  const lista = campo.catalogo && c.catalogos && Array.isArray(c.catalogos[campo.catalogo]) && c.catalogos[campo.catalogo].length ? ` list="ia_dl_${campo.catalogo}"` : "";
+  return rotulo + `<input type="text" id="${id}" data-k="${ruta}" value="${esc(val)}" autocomplete="off"${lista}>`;
+}
+function iaCampo(c, campo, f, form) {
+  if (campo.si && f[campo.si.campo] !== campo.si.igual) return "";
+  const ruta = "ficha." + campo.id;
+  if (campo.id === "dias_intrahospitalarios") {
+    const d = iaCalcular(f).dias_intrahospitalarios;
+    return `<label class="f">${esc(campo.et)}</label><p><b>${d == null ? "—" : d + " días"}</b> <span class="small muted">Se calcula del ingreso al inicio de síntomas.</span></p>`;
+  }
+  if (campo.tipo === "lista") {
+    const filas = f[campo.id] || [];
+    return iaRotulo(campo) + filas.map((fila, i) => `<div class="card" style="margin:6px 0;padding:8px">
+        ${campo.sub.map(sb => iaEntrada(c, sb, ruta + "." + i + "." + sb.id, fila[sb.id], form, `<label class="f" for="${iaId(ruta + "." + i + "." + sb.id)}">${esc(sb.et)}</label>`)).join("")}
+        <div class="btns"><button class="btn bad" type="button" data-ia-quitar="${campo.id}:${i}">Quitar</button></div></div>`).join("")
+      + `<div class="btns"><button class="btn" type="button" data-ia-agregar="${campo.id}">+ Agregar</button></div>`;
+  }
+  return iaEntrada(c, campo, ruta, f[campo.id], form, iaRotulo(campo, iaId(ruta)));
+}
+function iaSeccion(c, s, f, form) {
+  if (s.almacen === "factores") {
+    const fx = f.factores || {}; let grupo = null, h = "";
+    for (const x of s.factores) {
+      const g = x[2] || "";
+      if (g !== grupo) { grupo = g; if (g) h += `<p class="small muted" style="margin:10px 0 0"><b>${esc(g)}</b></p>`; }
+      h += `<label class="f">${esc(x[1])}</label>${seg("ia:ficha.factores." + x[0], IA_SN, fx[x[0]] || "")}`;
+    }
+    for (const x of (s.otros || [])) h += `<label class="f" for="${iaId("ficha.factores." + x[0])}">${esc(x[1])}</label><input type="text" id="${iaId("ficha.factores." + x[0])}" data-k="ficha.factores.${x[0]}" value="${esc(fx[x[0]] || "")}" autocomplete="off">`;
+    return `<details class="sind"><summary><span><b>${esc(s.titulo)}</b> <span class="small muted">${s.factores.filter(x => fx[x[0]]).length} de ${s.factores.length} respondidos</span></span></summary>${h}</details>`;
+  }
+  return `<div class="card"><h2>${esc(s.titulo)}</h2>${s.campos.map(x => iaCampo(c, x, f, form)).join("")}</div>`;
+}
+function cabeceraIa(c) {
+  return `<div class="card"><h1>${esc(c.nombre)}</h1><p class="muted">Ficha de investigación de IAAS · Resolución 408 de 2025</p>
+    <p class="small muted">${esc(c.instalacion.nombre)} · ${esc(c.periodo)} · ${esc(c.ref)}</p></div>`;
+}
+function pantallaIaFichas() {
+  const c = cfgActiva(), todas = regsDe(c, "FICHA");
+  // Las infecciones de un mismo ingreso van juntas, en el orden en que se crearon.
+  const porIngreso = new Map();
+  for (const r of todas) { const k = iaIngreso(r); if (!porIngreso.has(k)) porIngreso.set(k, []); porIngreso.get(k).push(r); }
+  const regs = [...porIngreso.values()].flatMap(g => g.slice().sort((a, b) => String(a.creado || "").localeCompare(String(b.creado || ""))));
+  const filas = regs.map(r => {
+    const f = r.ficha, n = iaPendientes(c, f).length, g = porIngreso.get(iaIngreso(r)).slice().sort((a, b) => String(a.creado || "").localeCompare(String(b.creado || "")));
+    const lugar = g.length > 1 ? ` · infección ${g.indexOf(r) + 1} de ${g.length} del ingreso` : "";
+    return `<div class="it" data-ed="${r.uuid}" role="button" tabindex="0"><div class="tx"><b>${esc(f.nombre || f.identificacion || "(sin nombre)")}</b>
+      <span class="small muted">${esc(IA_FORMS.includes(f.formulario) ? iaTitulo(c, f.formulario) : "sin tipo")}${f.fecha_inicio_sintomas ? " · inicio " + ddmm(f.fecha_inicio_sintomas) : ""}${f.criterio_caso ? " · " + esc(f.criterio_caso) : ""}${lugar}</span></div>
+      ${r.estado === "BORRADOR" ? `<span class="pill BORRADOR">Borrador</span>` : ""}${n ? `<span class="pill BORRADOR">${plural(n, "pendiente", "pendientes")}</span>` : ""}${r.exportado_en ? `<span class="pill">Enviada</span>` : ""}</div>`;
+  }).join("");
+  $("#app").innerHTML = `${Estado.aviso ? `<div class="aviso ok">${esc(Estado.aviso)}</div>` : ""}${avisoInstalar()}${cabeceraIa(c)}
+    <div class="card lista"><h2>Fichas (${regs.length})</h2>${filas || `<p class="muted">Todavía no hay fichas. Toque <b>Nueva ficha</b>.</p>`}</div>`;
+  Estado.aviso = null; abrirPf();
+}
+function pantallaIaEdicion() {
+  const c = cfgActiva(), r = Estado.editando, f = r.ficha, v = validarIa(c, r);
+  const form = IA_FORMS.includes(f.formulario) ? f.formulario : null;
+  const nuevo = !Estado.regs.some(x => x.uuid === r.uuid);
+  const hermanas = iaHermanas(c, r);
+  const secs = iaSecciones(c, form);
+  const dl = Object.entries(c.catalogos || {}).filter(([k, l]) => Array.isArray(l) && k !== "oficial_otras")
+    .map(([k, l]) => `<datalist id="ia_dl_${esc(k)}">${l.map(x => `<option value="${esc(x)}">`).join("")}</datalist>`).join("");
+  $("#app").innerHTML = `${dl}<div class="card"><div class="btns" style="margin-top:0"><button class="btn" id="btn_volver" type="button">← Fichas</button></div>
+      <h1>${nuevo ? "Nueva ficha" : esc(f.nombre || "Ficha")}</h1>
+      <p class="small"><span class="inf">En este color</span> van los datos indispensables para los informes. Se puede guardar aunque falten.</p></div>
+    <div class="card"><h2>Este ingreso</h2>
+      ${hermanas.length ? `<p>Este ingreso tiene ${plural(hermanas.length + 1, "infección", "infecciones")} registradas en este equipo. Las otras:</p>
+        <ul class="small">${hermanas.map(x => `<li>${esc(IA_FORMS.includes(x.ficha.formulario) ? iaTitulo(c, x.ficha.formulario) : "sin tipo")}${x.ficha.fecha_inicio_sintomas ? " · inicio " + ddmm(x.ficha.fecha_inicio_sintomas) : ""}${x.estado === "BORRADOR" ? " · borrador" : ""}</li>`).join("")}</ul>` : ""}
+      <p class="small muted">La ficha general (datos del paciente, antecedentes, ingreso, condición y movimientos) es una sola para todas las infecciones de un ingreso: lo que cambie aquí se copia a las demás al guardar. Si el paciente tiene otra infección en esta misma hospitalización, no abra una ficha nueva: agréguela aquí.</p>
+      <div class="btns"><button class="btn" id="btn_otra" type="button">+ Otra infección de este ingreso</button></div></div>
+    <div class="card"><h2>1 · Formulario general</h2></div>
+    ${secs.filter(s => s.bloque === "general").map(s => iaSeccion(c, s, f, form)).join("")}
+    <div class="card"><h2>2 · Tipo de IAAS</h2><label class="f inf" for="ia_formulario">Formulario específico <span class="infm">informe</span></label>
+      <select id="ia_formulario" data-k="ficha.formulario"><option value="">Elija</option>${IA_FORMS.map(k => `<option value="${k}" ${k === f.formulario ? "selected" : ""}>${esc(iaTitulo(c, k))}</option>`).join("")}</select></div>
+    ${form ? `<div class="card"><h2>3 · ${esc(iaTitulo(c, form))}</h2></div>${secs.filter(s => s.bloque !== "general").map(s => iaSeccion(c, s, f, form)).join("")}`
+           : `<div class="aviso info">Elija el tipo de IAAS para desplegar su formulario específico.</div>`}
+    <div class="card"><div id="ia_val">${avisos(v)}</div>
+      <div class="btns"><button class="btn pri" id="btn_completa" type="button" ${v.e.length ? "disabled" : ""}>Guardar como completa</button>
+      <button class="btn" id="btn_borrador" type="button">Guardar borrador</button>
+      ${nuevo ? "" : `<button class="btn bad" id="btn_eliminar" type="button">Eliminar</button>`}</div>
+      <p class="small muted">Se guarda solo en este equipo, cifrado. Para que llegue a la app hay que enviarla desde la pestaña Enviar. Si luego llega el cultivo o cambia el criterio, corrija la ficha y vuelva a enviarla: la app la actualiza.</p></div>`;
+  enlazarIa();
+}
+function enlazarIa() {
+  const r = Estado.editando, c = cfgActiva(), f = r.ficha;
+  // Campos de los que depende que otros se muestren: al cambiarlos se redibuja.
+  const mandan = new Set(["formulario"]);
+  for (const s of iaSecciones(c, IA_FORMS.includes(f.formulario) ? f.formulario : null)) for (const x of (s.campos || [])) if (x.si) mandan.add(x.si.campo);
+  const redibujar = () => { const y = window.scrollY; const ab = [...$("#app").querySelectorAll("details.sind")].map(d => d.open); pantallaIaEdicion(); $("#app").querySelectorAll("details.sind").forEach((d, i) => { d.open = !!ab[i]; }); window.scrollTo(0, y); };
+  const refrescar = () => { const v = validarIa(c, r); $("#ia_val").innerHTML = avisos(v); $("#btn_completa").disabled = v.e.length > 0; };
+  $("#btn_volver").onclick = () => { Estado.editando = null; pintar(); };
+  $("#app").querySelectorAll("[data-k]").forEach(el => el.onchange = () => {
+    setRuta(r, el.dataset.k, String(el.value).trim());
+    const id = el.dataset.k.split(".")[1];
+    if (mandan.has(id) || id === "fecha_ingreso" || id === "fecha_inicio_sintomas") return redibujar();
+    refrescar();
+  });
+  $("#app").querySelectorAll("[data-seg]").forEach(g => g.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const ruta = g.dataset.seg.slice(3), val = b.getAttribute("aria-pressed") === "true" ? "" : b.dataset.v;   // tocar de nuevo la deja en blanco
+    setRuta(r, ruta, val);
+    if (mandan.has(ruta.split(".")[1])) return redibujar();
+    g.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === val)));
+    refrescar();
+  }));
+  $("#app").querySelectorAll("[data-chk]").forEach(b => b.onclick = () => {
+    const lista = getRuta(r, b.dataset.chk) || [], v = b.dataset.v, i = lista.indexOf(v);
+    if (i >= 0) lista.splice(i, 1); else lista.push(v);
+    setRuta(r, b.dataset.chk, lista); b.setAttribute("aria-pressed", String(i < 0)); refrescar();
+  });
+  $("#app").querySelectorAll("[data-ia-agregar]").forEach(b => b.onclick = () => { const k = b.dataset.iaAgregar; (f[k] = f[k] || []).push({}); redibujar(); });
+  $("#app").querySelectorAll("[data-ia-quitar]").forEach(b => b.onclick = () => { const [k, i] = b.dataset.iaQuitar.split(":"); f[k].splice(+i, 1); redibujar(); });
+  // Guarda la ficha y copia su ficha general a las demás infecciones del mismo ingreso.
+  // Una hermana que cambia queda otra vez «sin enviar», para que la app reciba el dato nuevo.
+  const persistir = async estado => {
+    iaCalcular(f);
+    for (const k of ["signos_sintomas", "movimientos", "dispositivos", "muestras", "medidas"]) f[k] = (f[k] || []).filter(x => x && Object.values(x).some(z => String(z || "").trim()));
+    f.id_ingreso = iaIngreso(r);
+    const hermanas = iaHermanas(c, r), campos = iaCamposIngreso(c);
+    r.estado = estado; r.exportado_en = null; await guardarReg(r);
+    for (const o of hermanas) {
+      let cambio = o.ficha.id_ingreso !== f.id_ingreso;
+      for (const k of campos) {
+        if (JSON.stringify(iaVacio(f[k]) ? null : f[k]) === JSON.stringify(iaVacio(o.ficha[k]) ? null : o.ficha[k])) continue;
+        if (iaVacio(f[k])) delete o.ficha[k]; else o.ficha[k] = structuredClone(f[k]);
+        cambio = true;
+      }
+      if (!cambio) continue;
+      o.ficha.id_ingreso = f.id_ingreso; iaCalcular(o.ficha); o.exportado_en = null; await guardarReg(o);
+    }
+    Estado.regs = await leerRegs();
+  };
+  $("#btn_otra").onclick = async () => { await persistir(r.estado === "COMPLETA" ? "COMPLETA" : "BORRADOR"); otraInfeccionIa(c, r); };
+  const guardar = async estado => {
+    await persistir(estado);
+    const n = iaPendientes(c, f).length;
+    Estado.editando = null; Estado.aviso = estado === "COMPLETA" ? (n ? `Ficha guardada. Queda pendiente para el informe: ${n === 1 ? "falta 1 dato" : "faltan " + n + " datos"}.` : "Ficha guardada y completa para los informes.") : "Borrador guardado.";
+    pintar(); window.scrollTo(0, 0);
+  };
+  $("#btn_completa").onclick = () => guardar("COMPLETA");
+  $("#btn_borrador").onclick = () => guardar("BORRADOR");
+  const el = $("#btn_eliminar");
+  if (el) el.onclick = () => confirmar("Se elimina esta ficha de este equipo.", "Eliminar",
+    async () => { await DB.del("reg", r.uuid); Estado.regs = await leerRegs(); Estado.editando = null; pintar(); });
+}
+
+/* ── Enviar las fichas de IAAS ───────────────────────────────────────────── */
+async function sobreIa(c, regs) {
+  const paquete = { schema_id: c.paquete.schema_id, schema_version: APP_VERSION, ref: c.ref, exported_at: new Date().toISOString(),
+    device_id: Estado.device, total: regs.length, registros: regs.map(r => { const x = structuredClone(r); delete x.exportado_en; return x; }) };
+  paquete.sha256 = await sha256hex(canon(paquete));
+  return sellarSobre(c, paquete, regs.length, paquete.exported_at, { ref: c.ref });
+}
+function pantallaEnviarIa() {
+  const c = cfgActiva(), regs = regsDe(c, "FICHA");
+  const comp = regs.filter(r => r.estado === "COMPLETA"), pend = comp.filter(r => !r.exportado_en), borr = regs.filter(r => r.estado === "BORRADOR");
+  $("#app").innerHTML = `<div class="card"><h2>Enviar a Vigilancia IAAS</h2>
+    <p>${plural(pend.length, "ficha completa sin enviar", "fichas completas sin enviar")} · ${comp.length - pend.length} ya enviadas · ${plural(borr.length, "borrador", "borradores")} (no se envían).</p>
+    <p class="small muted">El archivo sale cifrado, con el nombre y la identificación del paciente dentro: solo la app lo puede abrir. Mándelo por WhatsApp o correo a Epidemiología, que lo carga en Vigilancia IAAS, Ficha 408 sin conexión. Cargarlo dos veces no duplica nada.</p>
+    <div id="msg"></div>
+    <div class="btns"><button class="btn pri" id="btn_env" type="button" ${pend.length ? "" : "disabled"}>Enviar las ${pend.length} sin enviar</button>
+    <button class="btn" id="btn_env_todo" type="button" ${comp.length ? "" : "disabled"}>Volver a enviar todo (${comp.length})</button></div></div>`;
+  const env = async lista => {
+    try {
+      const sobre = await sobreIa(c, lista);
+      const nombre = `iaas_${c.ref}_${hoyISO()}_${lista.length}fichas.json`.replace(/[^A-Za-z0-9_.-]/g, "_");
+      const res = await entregarArchivo(nombre, JSON.stringify(sobre));
+      if (res === "cancelado") return;
+      const ahora = new Date().toISOString();
+      for (const r of lista) { r.exportado_en = ahora; await guardarReg(r); }
+      Estado.regs = await leerRegs();
+      Estado.aviso = res === "compartido" ? `Se compartió el archivo con ${plural(lista.length, "ficha", "fichas")}.` : `Se descargó ${nombre}. Mándelo a Epidemiología.`;
+      Estado.tab = "fichas"; pintar();
+    } catch (err) { $("#msg").innerHTML = `<div class="aviso bad">No se pudo preparar el archivo: ${esc(err.message || err)}</div>`; }
+  };
+  $("#btn_env").onclick = () => env(pend);
+  $("#btn_env_todo").onclick = () => env(comp);
+}
+
+/* ============================================================================
    VACUNACIÓN (tipo VACUNACION) — registro de vacunación del PAI, 16-oct-2026
    Reemplaza al formulario HTML «Formulario en jornada». Las reglas son las de
    funciones_vacunacion_campo.R (vc_errores), las mismas del formulario:
@@ -1587,7 +1888,7 @@ function validarVc(c, r) {
 }
 function cabeceraVc(c) {
   const j = c.jornada;
-  return `<div class="card"><h1>${esc(c.nombre)}</h1><p class="muted">${esc(j.instalacion.nombre)} · ${esc(j.modalidad.label)} · ${esc(j.contexto_uso.label)}</p>
+  return `<div class="card"><h1>${esc(c.nombre)}</h1><p class="muted">${esc(rdvInstalacionRotulo(rdvInstServ(j)))} · ${esc(j.modalidad.label)} · ${esc(j.contexto_uso.label)}</p>
     <p class="small muted">${esc([j.comunidad, j.corregimiento, j.distrito].filter(Boolean).join(", "))} · ${esc(c.ref)}</p>${j.responsable ? `
     <p class="small">Responsable de la vacunación: <b>${esc(j.responsable)}</b></p>` : ""}${vcVacs(c).length ? `
     <p class="small muted">Vacunadores: ${esc(vcVacs(c).map(v => v.nombre + (v.registro ? " (" + v.registro + ")" : "")).join("; "))}</p>` : ""}${(j.lotes || []).length ? `
@@ -1824,6 +2125,11 @@ const RDV_AZUL = "#0033CC";
 const rdvAz = v => v === "" || v == null ? "" : `<span class="az">${esc(v)}</span>`;
 const rdvDe = (o, k) => Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
 const rdvTxt = x => x == null ? "" : String(x).trim();
+// 1.4.11 (29-oct-2026, pedido del Dr. Nazas): el servicio de la instalación que vacunó va entre
+// paréntesis tras la instalación (rdv_instalacion_rotulo()), aquí y en la cabecera de la jornada.
+// Una configuración de antes no lo trae: la instalación sola.
+const rdvInstServ = j => ({ instalacion: rdvTxt((j.instalacion || {}).nombre), servicio: rdvTxt((j.servicio || {}).label) });
+const rdvInstalacionRotulo = p => p.servicio ? p.instalacion + " (" + p.servicio + ")" : p.instalacion;
 const rdvAplicada = x => x.aplicada_durante_actividad === true || ["true", "1", "si", "sí"].includes(rdvTxt(x.aplicada_durante_actividad).toLowerCase());
 const rdvFecha = x => { const s = rdvTxt(x).slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + "T00:00:00Z")) ? s : ""; };
 const rdvDdmm = f => f ? f.slice(8, 10) + "/" + f.slice(5, 7) + "/" + f.slice(0, 4) : "";
@@ -1841,9 +2147,28 @@ function rdvEdad(d, ref) {
   if (meses < 12) return { valor: String(meses), unidad: 2 };
   return { valor: String(Math.floor(meses / 12)), unidad: 3 };
 }
+// 1.4.10 (29-oct-2026, pedido del Dr. Nazas): una hoja por vacunador, que es su FUNCIONARIO
+// (rdv_preparar()/.rdv_dosis_con_vacunador()). Dosis sin vacunador: la de otra dosis de la persona;
+// si ninguna, hoja «Sin vacunador» con FUNCIONARIO en blanco. Registro: el de la dosis, otra dosis
+// del mismo vacunador o el de la configuración de la jornada.
+const rdvClaveVac = n => rdvTxt(n).replace(/\s+/g, " ").toUpperCase();
+function rdvDosisVac(r, j) {
+  const dd = (r.dosis || []).filter(rdvAplicada), con = dd.filter(x => rdvTxt(x.vacunador)), def = con[0] || {};
+  const eq = (j && j.vacunadores) || [];
+  return dd.map(x => {
+    let n = rdvTxt(x.vacunador), g = rdvTxt(x.vacunador_registro);
+    if (!n) { n = rdvTxt(def.vacunador); g = rdvTxt(def.vacunador_registro); }
+    if (!g) { const o = con.find(o => rdvClaveVac(o.vacunador) === rdvClaveVac(n) && rdvTxt(o.vacunador_registro)); if (o) g = rdvTxt(o.vacunador_registro); }
+    if (!g && rdvClaveVac(n)) { const v = eq.find(v => rdvClaveVac(v.nombre) === rdvClaveVac(n)); if (v) g = rdvTxt(v.registro); }
+    return Object.assign({}, x, { _vacNombre: n.replace(/\s+/g, " "), _vacRegistro: g, _vacClave: rdvClaveVac(n) });
+  });
+}
+const rdvFuncionarioVac = (n, g) => { n = rdvTxt(n); g = rdvTxt(g); return !n ? "" : g ? n + " (Reg. " + g + ")" : n; };
 // Una persona del tablero -> un renglón del formato, o null si no tiene dosis aplicada (rdv_persona()).
-function rdvPersona(r, j, fechaJ) {
-  const dosis = (r.dosis || []).filter(rdvAplicada);
+// Con clave (rdvClaveVac, "" = sin vacunador), solo las dosis de ese vacunador.
+function rdvPersona(r, j, fechaJ, clave) {
+  let dosis = rdvDosisVac(r, j);
+  if (clave !== undefined) dosis = dosis.filter(x => x._vacClave === clave);
   if (!dosis.length) return null;
   const p = r.persona || {}, d = r.demo || {}, pr = r.proc || {};
   const fecha = rdvFecha(r.fecha) || fechaJ;
@@ -1877,16 +2202,39 @@ function rdvPersona(r, j, fechaJ) {
 function rdvPreparar(c, regs) {
   const j = c.jornada || {}, r1 = regs[0] || {};
   const fechaJ = rdvFecha(j.fecha) || rdvFecha(r1.fecha);
+  const porDia = ps => { const dias = []; ps.forEach(x => { let g = dias.find(z => z.fecha === x.fecha); if (!g) dias.push(g = { fecha: x.fecha, personas: [] }); g.personas.push(x); }); return dias; };
+  const nSinCol = ps => ps.reduce((n, x) => n + x.sin_columna.length, 0);
   const personas = regs.map(r => rdvPersona(r, j, fechaJ)).filter(Boolean);
-  const dias = [];
-  personas.forEach(x => { let g = dias.find(z => z.fecha === x.fecha); if (!g) dias.push(g = { fecha: x.fecha, personas: [] }); g.personas.push(x); });
+  const vd = regs.flatMap(r => rdvDosisVac(r, j));
+  let claves = [...new Set(vd.map(x => x._vacClave))];
+  claves = claves.filter(k => k).concat(claves.includes("") ? [""] : []);
+  const hojas = claves.map(k => {
+    const x1 = vd.find(x => x._vacClave === k), xr = vd.find(x => x._vacClave === k && x._vacRegistro);
+    const g = xr ? xr._vacRegistro : "", ps = regs.map(r => rdvPersona(r, j, fechaJ, k)).filter(Boolean);
+    return { clave: k, vacunador: x1._vacNombre, registro: g, funcionario: rdvFuncionarioVac(x1._vacNombre, g),
+      dias: porDia(ps), personas: ps.length, sin_columna: nSinCol(ps) };
+  });
+  const sinv = hojas.find(h => !h.clave);
   const mod = rdvTxt((j.modalidad || {}).code);
-  return { instalacion: rdvTxt((j.instalacion || {}).nombre), funcionario: rdvTxt(j.responsable) || rdvTxt(r1.entrevistador),
+  return { ...rdvInstServ(j), funcionario: rdvTxt(j.responsable) || rdvTxt(r1.entrevistador),
     modalidad: mod, modalidad_num: rdvDe(RDV_MODALIDAD, mod) || null,
     lugar: [j.comunidad, j.corregimiento].map(rdvTxt).filter(Boolean).join(", "),
-    dias, sin_dosis: regs.length - personas.length, registros: regs.length,
+    dias: porDia(personas), hojas, sin_vacunador: sinv ? sinv.personas : 0,
+    sin_dosis: regs.length - personas.length, registros: regs.length,
     dosis_antecedente: regs.reduce((n, r) => n + (r.dosis || []).filter(x => !rdvAplicada(x)).length, 0),
-    sin_columna: personas.reduce((n, x) => n + x.sin_columna.length, 0) };
+    sin_columna: nSinCol(personas) };
+}
+// La hoja de un vacunador (rdv_hoja_vacunador()): su FUNCIONARIO y solo sus personas y dosis.
+function rdvHoja(prep, k) {
+  const h = prep.hojas[k], p = Object.assign({}, prep, { funcionario: h.funcionario, vacunador: h.vacunador,
+    vacunador_clave: h.clave, dias: h.dias, sin_columna: h.sin_columna });
+  delete p.hojas;
+  return p;
+}
+// Aviso de las dosis sin vacunador identificado (rdv_aviso_sin_vacunador()).
+function rdvAvisoSinVac(prep) {
+  const n = prep.sin_vacunador || 0;
+  return n > 0 ? `${n} persona${n === 1 ? "" : "s"} con dosis sin vacunador identificado: van en la hoja «Sin vacunador», con FUNCIONARIO en blanco para llenarlo a mano.` : "";
 }
 // Aviso cuando la jornada no da hoja (rdv_aviso_sin_hoja()).
 function rdvAviso(prep) {
@@ -1929,7 +2277,7 @@ function rdvFrente(prep, fecha) {
     <div class="rdv-modbox az">${prep.modalidad_num || ""}</div>
     <div class="rdv-mod">MODALIDAD<br>${lin(1, "1. Institucional")}<br>${lin(2, "2. Giras")}<br>${lin(3, "3. Visitas Hogar-Otros")}<br>${lin(4, "4. Programa Escolar")}</div>
     <div class="rdv-mod">${lin(5, "5. Jornada")}<br>${lin(6, "6. Perifocal")}<br>${lin(7, "7. Empresarial")}<br>${lin(8, "8. Granjas")}<br>${lin(9, "9. Ferias de Salud")}</div></div>
-    <div class="rdv-enc"><b>INSTALACIÓN:</b><span class="l az">${esc(prep.instalacion)}</span><b>FUNCIONARIO:</b><span class="l az">${esc(prep.funcionario)}</span>
+    <div class="rdv-enc"><b>INSTALACIÓN:</b><span class="l az">${esc(rdvInstalacionRotulo(prep))}</span><b>FUNCIONARIO:</b><span class="l az">${esc(prep.funcionario)}</span>
     <b>DÍA:</b><span class="az">${d}</span><b>MES:</b><span class="az">${m}</span><b>AÑO:</b><span class="az">${a}</span></div>`;
 }
 const RDV_NOTA = "Nota:  1. Favor registrar el campo \"Nombre de la Madre y ID\" hasta los niños(as) menor de 5 años.     2. Cuando el niño(a) reciba sus vacunas de 2 meses, favor registrar en el campo \"No. Provisional\" el RN-(ID de la mamá) y en el campo \"No. de cédula\" colocar el ID del niño(a).";
@@ -1970,9 +2318,11 @@ function pantallaVcRdv(c) {
     <p class="small muted">Hoja de registro diario, nuevas vacunas 2025, en oficio horizontal. Para el PDF elija «Guardar como PDF» como impresora y, si lo pregunta, papel Oficio (Legal) y orientación horizontal. En iPhone o iPad, en la ventana de impresión toque Compartir y luego Guardar en Archivos.</p>
     ${borr ? `<div class="aviso warn">${borr === 1 ? "1 borrador no entra en la hoja: guárdelo como completo para que entre." : borr + " borradores no entran en la hoja: guárdelos como completos para que entren."}</div>` : ""}
     ${hay ? `<p class="small">${plural(prep.registros - prep.sin_dosis, "persona con dosis aplicada", "personas con dosis aplicada")}${prep.sin_dosis ? ` · ${plural(prep.sin_dosis, "persona sin dosis aplicada no entra", "personas sin dosis aplicada no entran")}` : ""}.</p>
+    <p class="small">${plural(prep.hojas.length, "hoja", "hojas")}, una por vacunador: ${prep.hojas.map(h => esc(h.funcionario || "Sin vacunador")).join("; ")}.</p>
+    ${prep.sin_vacunador ? `<div class="aviso warn">${esc(rdvAvisoSinVac(prep))}</div>` : ""}
     ${prep.sin_columna ? `<div class="aviso info">${plural(prep.sin_columna, "dosis no tiene", "dosis no tienen")} columna en el formato: se listan en la última página, «Sin columna en el formato», con el Nº del renglón de la persona.</div>` : ""}`
       : `<div class="aviso warn">${esc(rdvAviso(prep))}</div>`}</div>
-    ${hay ? `<div class="rdv-vista"><div class="rdv">${rdvHtml(prep, code => vcLab(c, "vacunas", code))}</div></div>` : ""}`;
+    ${hay ? `<div class="rdv-vista"><div class="rdv">${prep.hojas.map((h, k) => rdvHtml(rdvHoja(prep, k), code => vcLab(c, "vacunas", code))).join("")}</div></div>` : ""}`;
   $("#btn_rdv_volver").onclick = () => { Estado.vcRdv = false; pintar(); window.scrollTo(0, 0); };
   const b = $("#btn_rdv_imp");
   if (b) b.onclick = () => window.print();
