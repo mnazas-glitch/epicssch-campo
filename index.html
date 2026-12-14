@@ -143,13 +143,29 @@ details.sind[open] summary::after{content:"\2212"}
   .rdv-cara:last-child{break-after:auto;page-break-after:auto}
   .rdv *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+/* Formularios oficiales para imprimir (14-dic-2026): la hoja de papel a tamaño real. */
+.eno-vista{overflow:auto;background:#e5e7eb;padding:8px;border-radius:8px}
+.eno-pag{position:relative;background:#fff;margin:0 auto 10px;box-shadow:0 1px 4px rgba(0,0,0,.25);overflow:hidden;box-sizing:border-box}
+.eno-hoja{position:absolute}
+.eno-lamina{position:relative} /* las posiciones son fracciones del dibujo solo: el pie va fuera */
+.eno-lamina img{display:block;width:100%;height:auto}
+.eno-d{position:absolute;transform:translateY(-50%);white-space:nowrap;font-family:Arial,Helvetica,sans-serif;font-weight:700;color:#0B3D91;line-height:1}
+.eno-d.c{transform:translate(-50%,-50%)}
+.eno-pie{font-family:Arial,Helvetica,sans-serif;color:#000;font-size:8pt;margin-top:.15in}
+.eno-pie p{margin:0 0 .06in} .eno-pie .eno-const{font-size:6.5pt;color:#444}
+@media print{
+  .eno-vista{overflow:visible;background:none;padding:0;border-radius:0}
+  .eno-pag{margin:0;box-shadow:none;break-after:page;page-break-after:always}
+  .eno-pag:last-child{break-after:auto;page-break-after:auto}
+  .eno-pag *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
 label.f.inf,.inf{color:#b45309;font-weight:700}
 .infm{font-size:.7em;border:1px solid #b45309;border-radius:8px;padding:0 5px;text-transform:uppercase;font-weight:700}
 .seg.wrap{flex-wrap:wrap}
 </style>
 </head>
 <body>
-<header class="bar"><b>EPICSSCH Campo</b><span class="sp"></span><span id="hdr_brote" class="small"></span><button id="btn_bloquear" class="oculto" type="button">Bloquear</button></header>
+<header class="bar"><b id="hdr_app">EPICSSCH Campo</b><span class="sp"></span><span id="hdr_brote" class="small"></span><button id="btn_bloquear" class="oculto" type="button">Bloquear</button></header>
 <nav class="tabs oculto" id="tabs" role="tablist"></nav>
 <main id="app"><div class="card"><p>Cargando…</p></div></main>
 <div class="fab oculto" id="fab"><button class="btn pri" id="btn_nueva" type="button">+ Nueva entrevista</button></div>
@@ -160,7 +176,17 @@ label.f.inf,.inf{color:#b45309;font-weight:700}
 /* ============================================================================
    MOTOR COMÚN (almacenamiento cifrado, clave de acceso, exportación cifrada)
    ========================================================================== */
-const APP_VERSION = "1.4.13";
+const APP_VERSION = "1.5.1";
+// Una sola fuente, dos publicaciones (24-nov-2026). "CAMPO": el tablero de terreno
+// (brotes, desastres, perifoco, vacunación). "FORMULARIOS": los formularios
+// oficiales (ficha IAAS 408 y notificación individual), que se publican en la
+// carpeta formularios/ del portal. Lo cambia herramientas/publicar_formularios_portal.py;
+// aquí queda siempre "CAMPO". Cada modo guarda en su propio almacén del equipo.
+const MODO = "CAMPO";
+const ES_FORM = MODO === "FORMULARIOS";
+const NOMBRE_APP = ES_FORM ? "EPICSSCH Formularios" : "EPICSSCH Campo";
+const TIPOS_FORM = ["IAAS", "ENO"];
+const ETQ_CFGS = ES_FORM ? "Formularios" : "Brotes y eventos";
 const CFG_SCHEMA = "epicssch.campo.config";
 const PKG_SCHEMA = "epicssch.campo.paquete";
 const CIF_SCHEMA = "epicssch.campo.cifrado";
@@ -184,7 +210,7 @@ function canon(v) {           // JSON con claves ordenadas: misma huella en cual
 // Los registros viejos de Brotes no traen cfg.
 const cfgId = c => c ? (c.ref || c.codbrote) : null;
 const regCfg = r => r.cfg || r.codbrote;
-const etiquetaCfg = c => c.tipo === "IAAS" ? "IAAS · " + c.instalacion.nombre : c.tipo === "VID" ? "Desastre · " + c.unidad : c.tipo === "PERIFOCO" ? "Perifoco · " + c.localidad.comunidad : c.tipo === "VACUNACION" ? "Vacunación · " + c.jornada.instalacion.abrev : c.codbrote;
+const etiquetaCfg = c => c.tipo === "ENO" ? "Notificación · " + c.instalacion.nombre : c.tipo === "IAAS" ? "IAAS · " + c.instalacion.nombre : c.tipo === "VID" ? "Desastre · " + c.unidad : c.tipo === "PERIFOCO" ? "Perifoco · " + c.localidad.comunidad : c.tipo === "VACUNACION" ? "Vacunación · " + c.jornada.instalacion.abrev : c.codbrote;
 async function sha256hex(txt) { const h = await crypto.subtle.digest("SHA-256", te.encode(txt)); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join(""); }
 
 // ── IndexedDB (con respaldo en memoria si el navegador la niega) ──────────────
@@ -193,7 +219,7 @@ const DB = (() => {
   function abrir() {
     return new Promise(res => {
       try {
-        const rq = indexedDB.open("epicssch_campo", 1);
+        const rq = indexedDB.open(ES_FORM ? "epicssch_formularios" : "epicssch_campo", 1);
         rq.onupgradeneeded = () => { const d = rq.result; d.createObjectStore("cfg"); d.createObjectStore("reg", { keyPath: "uuid" }); };
         rq.onsuccess = () => { db = rq.result; res(true); };
         rq.onerror = () => { enMemoria = true; res(false); };
@@ -303,6 +329,7 @@ const Estado = { tab: "lista", cfgs: [], activo: null, regs: [], editando: null,
 const cfgActiva = () => Estado.cfgs.find(c => cfgId(c) === Estado.activo) || null;
 
 async function iniciar() {
+  $("#hdr_app").textContent = NOMBRE_APP; if (ES_FORM) document.title = NOMBRE_APP;
   if (!window.isSecureContext || !crypto.subtle) {
     $("#app").innerHTML = `<div class="card"><h1>Abra el tablero desde su dirección segura</h1><p>Este equipo no permite cifrar en esta página. Ábrala desde la dirección https que le dio Epidemiología.</p></div>`;
     return;
@@ -358,23 +385,25 @@ function avisoInstalar() {
 }
 
 const TABS = {
-  BROTE: [["lista", "Entrevistas"], ["analisis", "Análisis preliminar"], ["enviar", "Enviar"], ["brotes", "Brotes y eventos"]],
-  VID: [["dias", "Días"], ["senales", "Señales"], ["puntos", "Puntos"], ["enviar", "Enviar"], ["brotes", "Brotes y eventos"]],
-  PERIFOCO: [["caso", "Caso índice"], ["viviendas", "Viviendas"], ["enviar", "Enviar"], ["brotes", "Brotes y eventos"]],
-  VACUNACION: [["personas", "Personas"], ["enviar", "Enviar"], ["brotes", "Brotes y eventos"]],
-  IAAS: [["fichas", "Fichas"], ["enviar", "Enviar"], ["brotes", "Brotes y eventos"]]
+  BROTE: [["lista", "Entrevistas"], ["analisis", "Análisis preliminar"], ["enviar", "Enviar"], ["brotes", ETQ_CFGS]],
+  VID: [["dias", "Días"], ["senales", "Señales"], ["puntos", "Puntos"], ["enviar", "Enviar"], ["brotes", ETQ_CFGS]],
+  PERIFOCO: [["caso", "Caso índice"], ["viviendas", "Viviendas"], ["enviar", "Enviar"], ["brotes", ETQ_CFGS]],
+  VACUNACION: [["personas", "Personas"], ["enviar", "Enviar"], ["brotes", ETQ_CFGS]],
+  IAAS: [["fichas", "Fichas"], ["enviar", "Enviar"], ["brotes", ETQ_CFGS]],
+  ENO: [["notifs", "Notificaciones"], ["enviar", "Enviar"], ["brotes", ETQ_CFGS]]
 };
 function pintarTabs(c) {
-  const t = c ? (TABS[c.tipo] || TABS.BROTE) : [["brotes", "Brotes y eventos"]];
+  const t = c ? (TABS[c.tipo] || TABS.BROTE) : [["brotes", ETQ_CFGS]];
   if (!t.some(x => x[0] === Estado.tab)) Estado.tab = t[0][0];
   $("#tabs").innerHTML = t.map(([k, n]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === Estado.tab}">${n}</button>`).join("");
-  $("#tabs").querySelectorAll("button").forEach(b => b.onclick = () => { Estado.tab = b.dataset.tab; Estado.editando = null; Estado.vcRdv = false; pintar(); });
+  $("#tabs").querySelectorAll("button").forEach(b => b.onclick = () => { Estado.tab = b.dataset.tab; Estado.editando = null; Estado.vcRdv = false; Estado.enoImp = false; enoPaginaVertical(false); pintar(); });
 }
 function ponerFab(c) {
   let txt = null;
   if (c && !Estado.editando) {
     if (c.tipo === "VID") txt = { dias: "+ Capturar un día", senales: "+ Nueva señal", puntos: "+ Punto nuevo" }[Estado.tab] || null;
     else if (c.tipo === "IAAS") txt = Estado.tab === "fichas" ? "+ Nueva ficha" : null;
+    else if (c.tipo === "ENO") txt = Estado.tab === "notifs" ? "+ Nueva notificación" : null;
     else if (c.tipo === "VACUNACION") txt = Estado.tab === "personas" && !Estado.vcRdv ? "+ Persona" : null;
     else if (c.tipo === "PERIFOCO") txt = Estado.tab === "viviendas" ? "+ Nueva vivienda" : (Estado.tab === "caso" && !regsDe(c, "CASO").length) ? "+ Caso índice" : null;
     else if (Estado.tab === "lista") txt = "+ Nueva entrevista";
@@ -391,7 +420,7 @@ async function pintar() {
   $("#hdr_brote").textContent = c ? etiquetaCfg(c) : "";
   if (!bloq || !desbloqueado) { $("#fab").classList.add("oculto"); return bloq ? pantallaAbrir() : pantallaCrearClave(); }
   pintarTabs(c); ponerFab(c);
-  if (Estado.editando) return c.tipo === "IAAS" ? pantallaIaEdicion() : c.tipo === "VID" ? pantallaVidEdicion() : c.tipo === "PERIFOCO" ? pantallaPfEdicion() : c.tipo === "VACUNACION" ? pantallaVcEdicion() : pantallaEntrevista();
+  if (Estado.editando) return c.tipo === "ENO" ? pantallaEnoEdicion() : c.tipo === "IAAS" ? pantallaIaEdicion() : c.tipo === "VID" ? pantallaVidEdicion() : c.tipo === "PERIFOCO" ? pantallaPfEdicion() : c.tipo === "VACUNACION" ? pantallaVcEdicion() : pantallaEntrevista();
   const P = c && c.tipo === "VID"
     ? { dias: pantallaDias, senales: pantallaSenales, puntos: pantallaPuntos, enviar: pantallaEnviarVid, brotes: pantallaBrotes }
     : c && c.tipo === "PERIFOCO"
@@ -400,6 +429,8 @@ async function pintar() {
     ? { personas: pantallaVcPersonas, enviar: pantallaEnviarVc, brotes: pantallaBrotes }
     : c && c.tipo === "IAAS"
     ? { fichas: pantallaIaFichas, enviar: pantallaEnviarIa, brotes: pantallaBrotes }
+    : c && c.tipo === "ENO"
+    ? { notifs: pantallaEnoLista, enviar: pantallaEnviarEno, brotes: pantallaBrotes }
     : { lista: pantallaLista, analisis: pantallaAnalisis, enviar: pantallaEnviar, brotes: pantallaBrotes };
   P[Estado.tab]();
 }
@@ -446,19 +477,25 @@ function confirmar(texto, boton, fn) {      // confirmación dentro de la págin
 
 /* ── Brotes y eventos cargados en el equipo ───────────────────────────────── */
 function pantallaBrotes() {
-  const filas = Estado.cfgs.map(c => `<div class="it"><div class="tx"><b>${esc(c.tipo === "VID" || c.tipo === "PERIFOCO" || c.tipo === "VACUNACION" || c.tipo === "IAAS" ? c.nombre : c.codbrote)}</b><span class="small muted">${c.tipo === "VID"
+  const filas = Estado.cfgs.map(c => `<div class="it"><div class="tx"><b>${esc(c.tipo === "VID" || c.tipo === "PERIFOCO" || c.tipo === "VACUNACION" || c.tipo === "IAAS" || c.tipo === "ENO" ? c.nombre : c.codbrote)}</b><span class="small muted">${c.tipo === "VID"
       ? `Vigilancia ante desastres · Unidad ${esc(c.unidad)} · ${(c.puntos || []).length} puntos`
       : c.tipo === "PERIFOCO" ? `Perifoco · ${esc(c.evento.label)} · ${esc(c.localidad.corregimiento)} · ${esc(c.ref)}`
       : c.tipo === "VACUNACION" ? `Registro de vacunación · ${esc(c.jornada.modalidad.label)} · ${esc(c.ref)}`
       : c.tipo === "IAAS" ? `Fichas de IAAS (Resolución 408) · ${esc(c.instalacion.nombre)} · ${esc(c.ref)}`
+      : c.tipo === "ENO" ? `Notificación individual e investigación · ${esc(c.instalacion.nombre)} · ${esc(c.ref)}`
       : `${esc(c.nombre || c.evento)} · ${esc(c.evento)}`}</span></div>
      ${cfgId(c) === Estado.activo ? `<span class="pill">Activo</span>` : `<button class="btn" data-act="${esc(cfgId(c))}" type="button">Usar</button>`}</div>`).join("");
-  $("#app").innerHTML = `${avisoInstalar()}<div class="card"><h2>Brotes y eventos en este equipo</h2>
+  $("#app").innerHTML = ES_FORM ? `${avisoInstalar()}<div class="card"><h2>Formularios en este equipo</h2>
+    <p class="muted small">Cargue el archivo de configuración que le manda Epidemiología por WhatsApp o correo. El de la ficha de IAAS sale de Vigilancia IAAS (Ficha 408 sin conexión); el de la notificación individual, de Notificación Individual (botón Sin conexión). Hay uno por instalación y por mes.</p>
+    <div class="lista">${filas || `<p class="muted">Todavía no hay ningún formulario cargado.</p>`}</div>
+    <div id="msg"></div><div class="btns"><button class="btn pri" id="btn_cargar" type="button">Cargar archivo de configuración</button></div></div>`
+  : `${avisoInstalar()}<div class="card"><h2>Brotes y eventos en este equipo</h2>
     <p class="muted small">Cargue el archivo de configuración que le manda Epidemiología por WhatsApp o correo: el de un brote sale de Gestión de Brotes (pestaña Tablero de campo); el de un desastre, de Vigilancia ante desastres (pestaña Sin conexión); el de un perifoco, de PAICSSCH (Perifoco sin conexión); el de una jornada de vacunación, también de PAICSSCH (Vacunación sin conexión).</p>
     <div class="lista">${filas || `<p class="muted">Todavía no hay ningún brote ni evento cargado.</p>`}</div>
-    <div id="msg"></div><div class="btns"><button class="btn pri" id="btn_cargar" type="button">Cargar archivo del brote o del evento</button></div></div>
+    <div id="msg"></div><div class="btns"><button class="btn pri" id="btn_cargar" type="button">Cargar archivo del brote o del evento</button></div></div>`;
+  $("#app").innerHTML += `
     ${Estado.cfgs.some(c => c.tipo !== "VID") ? `<div class="card"><h2>Entrevistador</h2><label class="f" for="entrev">Nombre de quien entrevista en este equipo</label><input type="text" id="entrev" value="${esc(Estado.entrevistador)}"></div>` : ""}
-    <p class="small muted">EPICSSCH Campo ${APP_VERSION}</p>`;
+    <p class="small muted">${NOMBRE_APP} ${APP_VERSION}</p>`;
   $("#app").querySelectorAll("[data-act]").forEach(b => b.onclick = async () => { Estado.activo = b.dataset.act; await DB.put("cfg", Estado.activo, "activo"); Estado.tab = ""; pintar(); });
   $("#btn_cargar").onclick = () => $("#file_cfg").click();
   const en = $("#entrev"); if (en) en.onchange = async e => { Estado.entrevistador = e.target.value.trim(); await DB.put("cfg", Estado.entrevistador, "entrevistador"); };
@@ -470,6 +507,7 @@ $("#file_cfg").onchange = async e => {
     if (c.schema_id === "epicssch.vid.captura") throw new Error("Ese archivo es una captura ya exportada, no una configuración. Se carga en la app, no aquí.");
     if (c.schema_id !== CFG_SCHEMA) throw new Error("Ese archivo no es la configuración de un brote ni de un evento de EPICSSCH.");
     if (!c.clave || !c.clave.spki) throw new Error("Al archivo le falta su clave.");
+    if (ES_FORM && !TIPOS_FORM.includes(c.tipo)) throw new Error("Ese archivo es de un cuestionario de terreno (brote, desastre, perifoco o vacunación). Se carga en EPICSSCH Campo, no aquí.");
     if (c.tipo === "VID") {
       if (!c.ref || !c.evento || !c.evento.id || !c.unidad || !Array.isArray(c.puntos) || !c.catalogos || !c.paquete)
         throw new Error("Al archivo del evento le faltan datos: descárguelo de nuevo en la app.");
@@ -482,6 +520,9 @@ $("#file_cfg").onchange = async e => {
     } else if (c.tipo === "IAAS") {
       if (!c.ref || !c.instalacion || !c.esquema || !c.esquema.general || !c.esquema.especificos || !c.esquema.cierre || !c.paquete)
         throw new Error("Al archivo de IAAS le faltan datos: descárguelo de nuevo en la app.");
+    } else if (c.tipo === "ENO") {
+      if (!c.ref || !c.instalacion || !c.esquemas || !c.esquemas.notificacion || !c.esquemas.investigaciones || !c.mapa || !c.catalogos || !Array.isArray(c.catalogos.cie10) || !c.paquete)
+        throw new Error("Al archivo de notificación le faltan datos: descárguelo de nuevo en la app.");
     } else if (c.tipo && c.tipo !== "BROTE") {
       // Un cuestionario que esta versión no conoce: no es un brote sin código, es un tablero viejo.
       throw new Error(`Ese archivo es de un cuestionario (${c.tipo}) que esta versión del tablero (${APP_VERSION}) no conoce. Con internet, cierre y vuelva a abrir el tablero para tomar la versión nueva, y cárguelo de nuevo.`);
@@ -491,7 +532,7 @@ $("#file_cfg").onchange = async e => {
     Estado.cfgs = Estado.cfgs.filter(x => cfgId(x) !== cfgId(c)).concat([c]);
     Estado.activo = cfgId(c);
     await DB.put("cfg", Estado.cfgs, "brotes"); await DB.put("cfg", Estado.activo, "activo");
-    Estado.tab = ""; Estado.aviso = (c.tipo === "VID" ? `Evento ${c.nombre}, unidad ${c.unidad}, cargado` : c.tipo === "PERIFOCO" || c.tipo === "VACUNACION" || c.tipo === "IAAS" ? `${c.nombre} cargado` : `Brote ${c.codbrote} cargado`) + (previo ? " (actualizado)." : "."); pintar();
+    Estado.tab = ""; Estado.aviso = (c.tipo === "VID" ? `Evento ${c.nombre}, unidad ${c.unidad}, cargado` : c.tipo === "PERIFOCO" || c.tipo === "VACUNACION" || c.tipo === "IAAS" || c.tipo === "ENO" ? `${c.nombre} cargado` : `Brote ${c.codbrote} cargado`) + (previo ? " (actualizado)." : "."); pintar();
   } catch (err) { const m = $("#msg"); if (m) m.innerHTML = `<div class="aviso bad">${esc(err.message || "No se pudo leer el archivo.")}</div>`; }
 };
 
@@ -519,6 +560,7 @@ $("#btn_nueva").onclick = () => {
   if (c.tipo === "PERIFOCO") return nuevoPf(c, Estado.tab === "viviendas" ? "VIVIENDA" : "CASO");
   if (c.tipo === "VACUNACION") return nuevoVc(c);
   if (c.tipo === "IAAS") return nuevoIa(c);
+  if (c.tipo === "ENO") return nuevoEno(c);
   Estado.editando = { uuid: uuid(), codbrote: c.codbrote, estado: "BORRADOR", rol: null, enfermo: null, entrevistador: Estado.entrevistador,
     fecha_entrevista: hoyISO(), hora_entrevista: ahoraHM(), creado: new Date().toISOString(),
     persona: {}, lugar: {}, tiempo: {}, clinica: { sintomas: {} }, exposiciones: {}, laboratorio: {}, observaciones: "" };
@@ -1750,6 +1792,368 @@ function pantallaEnviarIa() {
       Estado.regs = await leerRegs();
       Estado.aviso = res === "compartido" ? `Se compartió el archivo con ${plural(lista.length, "ficha", "fichas")}.` : `Se descargó ${nombre}. Mándelo a Epidemiología.`;
       Estado.tab = "fichas"; pintar();
+    } catch (err) { $("#msg").innerHTML = `<div class="aviso bad">No se pudo preparar el archivo: ${esc(err.message || err)}</div>`; }
+  };
+  $("#btn_env").onclick = () => env(pend);
+  $("#btn_env_todo").onclick = () => env(comp);
+}
+
+/* ============================================================================
+   NOTIFICACIÓN INDIVIDUAL (tipo ENO) — formularios oficiales 22, 23 y 8 de la
+   Guía Nacional de Epidemiología, 24-nov-2026
+   El cuestionario NO está escrito aquí: se dibuja leyendo los esquemas que trae
+   la configuración (c.esquemas: los mismos archivos de eno_fichas/ que usan la
+   pantalla de la app y el Word). c.mapa dice qué ficha de investigación abre
+   cada evento, por su código CIE-10.
+   Cada registro es UNA notificación, con su investigación si se llenó. Lo
+   indispensable va en otro color y no impide guardar ni enviar. Lo único que se
+   exige es el nombre o la identificación.
+   En la app el envío NO crea casos por su cuenta: llega a una bandeja y una
+   persona lo enlaza con el caso que ya existe o lo crea con el formulario de
+   siempre (funciones_eno_campo.R).
+   ========================================================================== */
+const enoVacio = v => v == null || v === "" || (Array.isArray(v) && !v.some(x => x && Object.values(x).some(z => String(z || "").trim())));
+const enoNorm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const enoEvento = (c, cod) => { const e = cod ? (c.catalogos.cie10 || []).find(x => x[0] === cod) : null; return e ? { cod: e[0], cie10: e[1], nombre: e[2] } : null; };
+const enoCie = (c, n) => { const e = enoEvento(c, n.diagnostico); return e ? String(e.cie10 || "").toUpperCase().replace(/\s+/g, "") : ""; };
+// Qué ficha de investigación manda la guía para ese código y cuál abre el tablero
+// (la misma regla que eno_formulario_de en la app: gana el prefijo más largo).
+function enoFormulario(c, cie) {
+  const m = c.mapa; let mejor = null, largo = 0;
+  if (cie) for (const r of m.reglas) for (const p of r.prefijos) if (cie.startsWith(p) && p.length > largo) { mejor = r; largo = p.length; }
+  const oficial = mejor ? mejor.formulario : m.por_defecto, def = m.formularios[oficial] || {};
+  const abre = def.estado === "pendiente" ? def.mientras : oficial;
+  return { oficial, titulo: def.titulo || "", estado: def.estado, abre: def.estado === "enlace" || !c.esquemas.investigaciones[abre] ? null : abre };
+}
+const enoSeccionAplica = (s, cie) => !s.si_evento || (!!cie && s.si_evento.some(p => cie.startsWith(p)));
+function enoPendientes(secs, f, cie) {
+  const out = [];
+  for (const s of secs) {
+    if (!enoSeccionAplica(s, cie)) continue;
+    for (const x of s.campos) {
+      if (!x.indispensable) continue;
+      if (x.si && f[x.si.campo] !== x.si.igual) continue;
+      if (enoVacio(f[x.id])) out.push({ id: x.id, et: x.et });
+    }
+  }
+  return out;
+}
+function validarEno(c, r) {
+  const n = r.notificacion, e = [], a = [], cie = enoCie(c, n);
+  if (enoVacio(n.nombre) && enoVacio(n.cedula)) e.push("Anote el nombre o la identificación del paciente: sin uno de los dos la app no puede enlazar la notificación.");
+  const p = enoPendientes(c.esquemas.notificacion.secciones, n, cie);
+  if (p.length) a.push("Pendiente para el formulario oficial (se puede guardar y enviar así): " + p.map(x => x.et).join("; ") + ".");
+  let pi = [];
+  if (r.con_investigacion) { const fo = enoFormulario(c, cie); if (fo.abre) pi = enoPendientes(c.esquemas.investigaciones[fo.abre].secciones, r.investigacion, cie); }
+  if (pi.length) a.push("Pendiente en la investigación: " + pi.map(x => x.et).join("; ") + ".");
+  return { e, a, pend: p.length + pi.length };
+}
+function enoDefectos(secs, f) {
+  for (const s of secs) for (const x of s.campos) {
+    if (!enoVacio(f[x.id])) continue;
+    if (x.defecto === "hoy") f[x.id] = hoyISO();
+    else if (x.defecto === "usuario_nombre" && Estado.entrevistador) f[x.id] = Estado.entrevistador;
+  }
+  return f;
+}
+function nuevoEno(c) {
+  const n = enoDefectos(c.esquemas.notificacion.secciones, { nacionalidad: "Panamá", edad_unidad: "3" });
+  Estado.editando = { uuid: uuid(), cfg: cfgId(c), tipo_reg: "NOTIF", estado: "BORRADOR", entrevistador: Estado.entrevistador, creado: new Date().toISOString(),
+    notificacion: n, con_investigacion: false, investigacion: {} };
+  pintar(); window.scrollTo(0, 0);
+}
+function enoRotulo(campo, para) {
+  return `<label class="f${campo.indispensable ? " inf" : ""}"${para ? ` for="${para}"` : ""}>${esc(campo.et)}${campo.indispensable ? ` <span class="infm" title="Indispensable para el formulario oficial">oficial</span>` : ""}</label>`;
+}
+function enoCampo(c, campo, f, base) {
+  if (campo.si && f[campo.si.campo] !== campo.si.igual) return "";
+  const ruta = base + "." + campo.id;
+  if (campo.tipo === "evento") {
+    const e = enoEvento(c, f[campo.id]);
+    return enoRotulo(campo, "eno_ev_q") + (e
+      ? `<p><b>${esc(e.cie10)} · ${esc(e.nombre)}</b></p><div class="btns"><button class="btn" type="button" id="eno_ev_cambiar">Cambiar el evento</button></div>`
+      : `<input type="search" id="eno_ev_q" placeholder="Escriba el nombre de la enfermedad o el código CIE-10" autocomplete="off"><div id="eno_ev_res" class="lista"></div>`);
+  }
+  if (campo.tipo === "lista") {
+    const filas = f[campo.id] || [];
+    return enoRotulo(campo) + filas.map((fila, i) => `<div class="card" style="margin:6px 0;padding:8px">
+        ${campo.sub.map(sb => iaEntrada(c, sb, ruta + "." + i + "." + sb.id, fila[sb.id], null, `<label class="f" for="${iaId(ruta + "." + i + "." + sb.id)}">${esc(sb.et)}</label>`)).join("")}
+        <div class="btns"><button class="btn bad" type="button" data-eno-quitar="${ruta}:${i}">Quitar</button></div></div>`).join("")
+      + `<div class="btns"><button class="btn" type="button" data-eno-agregar="${ruta}">+ Agregar</button></div>`;
+  }
+  return iaEntrada(c, campo, ruta, f[campo.id], null, enoRotulo(campo, iaId(ruta))).replace('data-seg="ia:', 'data-seg="en:');
+}
+function enoSeccion(c, s, f, base, cie) {
+  if (!enoSeccionAplica(s, cie)) return "";
+  const cuerpo = `${s.ayuda ? `<p class="small muted">${esc(s.ayuda)}</p>` : ""}${s.campos.map(x => enoCampo(c, x, f, base)).join("")}`;
+  if (s.plegada) return `<div class="card"><details class="sind"><summary><span><b>${esc(s.titulo)}</b></span></summary>${cuerpo}</details></div>`;
+  return `<div class="card"><h2>${esc(s.titulo)}</h2>${cuerpo}</div>`;
+}
+function cabeceraEno(c) {
+  return `<div class="card"><h1>${esc(c.nombre)}</h1><p class="muted">Notificación individual e investigación · formularios oficiales</p>
+    <p class="small muted">${esc(c.instalacion.nombre)} · ${esc(c.periodo)} · ${esc(c.ref)}</p></div>`;
+}
+function pantallaEnoLista() {
+  const c = cfgActiva(), regs = regsDe(c, "NOTIF");
+  const filas = regs.map(r => {
+    const n = r.notificacion, e = enoEvento(c, n.diagnostico), p = validarEno(c, r).pend;
+    return `<div class="it" data-ed="${r.uuid}" role="button" tabindex="0"><div class="tx"><b>${esc(n.nombre || n.cedula || "(sin nombre)")}</b>
+      <span class="small muted">${esc(e ? e.cie10 + " · " + e.nombre : "sin evento")}${n.fecha_notificacion ? " · " + ddmm(n.fecha_notificacion) : ""}${r.con_investigacion ? " · con investigación" : ""}</span></div>
+      ${r.estado === "BORRADOR" ? `<span class="pill BORRADOR">Borrador</span>` : ""}${p ? `<span class="pill BORRADOR">${plural(p, "pendiente", "pendientes")}</span>` : ""}${r.exportado_en ? `<span class="pill">Enviada</span>` : ""}</div>`;
+  }).join("");
+  $("#app").innerHTML = `${Estado.aviso ? `<div class="aviso ok">${esc(Estado.aviso)}</div>` : ""}${avisoInstalar()}${cabeceraEno(c)}
+    <div class="card lista"><h2>Notificaciones (${regs.length})</h2>${filas || `<p class="muted">Todavía no hay notificaciones. Toque <b>Nueva notificación</b>.</p>`}</div>`;
+  Estado.aviso = null; abrirPf();
+}
+function pantallaEnoEdicion() {
+  const c = cfgActiva(), r = Estado.editando, n = r.notificacion, v = validarEno(c, r), cie = enoCie(c, n);
+  if (Estado.enoImp) return pantallaEnoImp(c, r);
+  const nuevo = !Estado.regs.some(x => x.uuid === r.uuid);
+  const fo = enoFormulario(c, cie), esqI = fo.abre ? c.esquemas.investigaciones[fo.abre] : null;
+  const dl = Object.entries(c.catalogos || {}).filter(([k, l]) => Array.isArray(l) && k !== "cie10")
+    .map(([k, l]) => `<datalist id="ia_dl_${esc(k)}">${l.map(x => `<option value="${esc(x)}">`).join("")}</datalist>`).join("");
+  let inv;
+  if (!cie) inv = `<div class="aviso info">Elija el evento para saber qué ficha de investigación le corresponde.</div>`;
+  else if (!esqI) inv = `<div class="aviso info">La investigación de este evento (${esc(fo.titulo)}) se lleva en otro módulo de la app. Aquí se envía solo la notificación.</div>`;
+  else if (!r.con_investigacion) inv = `${fo.estado === "pendiente" ? `<div class="aviso warn">La guía pide para este evento: ${esc(fo.titulo)}. Esa ficha aún no está construida; se abre el formulario genérico.</div>` : ""}
+      <p class="small muted">Si ya investigó el caso, llene aquí la ficha; viaja junto con la notificación. Si no, se llena después en la app.</p>
+      <div class="btns"><button class="btn" id="btn_eno_inv" type="button">Llenar la investigación ahora</button></div>`;
+  else inv = `${fo.estado === "pendiente" ? `<div class="aviso warn">La guía pide para este evento: ${esc(fo.titulo)}. Esa ficha aún no está construida; se usa el formulario genérico.</div>` : ""}
+      <p class="small muted">${esc(c.mapa.formularios[fo.abre].titulo)}. La identificación del paciente no se vuelve a pedir: sale de la notificación.</p>
+      <div class="btns"><button class="btn bad" id="btn_eno_inv_quitar" type="button">Quitar la investigación</button></div>`;
+  $("#app").innerHTML = `${dl}<div class="card"><div class="btns" style="margin-top:0"><button class="btn" id="btn_volver" type="button">← Notificaciones</button></div>
+      <h1>${nuevo ? "Nueva notificación" : esc(n.nombre || "Notificación")}</h1>
+      <p class="small"><span class="inf">En este color</span> van los datos indispensables del formulario oficial. Se puede guardar aunque falten.</p>
+      <p class="small muted">Instalación que notifica: <b>${esc(c.instalacion.nombre)}</b> (la pone el archivo de configuración).</p></div>
+    ${c.esquemas.notificacion.secciones.map(s => enoSeccion(c, s, n, "notificacion", cie)).join("")}
+    <div class="card"><h2>Investigación del caso</h2>${inv}</div>
+    ${esqI && r.con_investigacion ? esqI.secciones.map(s => enoSeccion(c, s, r.investigacion, "investigacion", cie)).join("") : ""}
+    <div class="card"><div id="eno_val">${avisos(v)}</div>
+      <div class="btns"><button class="btn pri" id="btn_completa" type="button" ${v.e.length ? "disabled" : ""}>Guardar como completa</button>
+      <button class="btn" id="btn_borrador" type="button">Guardar borrador</button>
+      ${nuevo ? "" : `<button class="btn bad" id="btn_eliminar" type="button">Eliminar</button>`}</div>
+      <div class="btns"><button class="btn" id="btn_eno_imprimir" type="button">Imprimir / PDF (formularios oficiales)</button></div>
+      <p class="small muted">Se guarda solo en este equipo, cifrado. Para que llegue a la app hay que enviarla desde la pestaña Enviar. En la app queda en una bandeja: una persona la enlaza con el caso que ya existe o crea el caso.</p></div>`;
+  enlazarEno();
+}
+function enlazarEno() {
+  const r = Estado.editando, c = cfgActiva(), n = r.notificacion;
+  const fo = enoFormulario(c, enoCie(c, n)), esqI = fo.abre ? c.esquemas.investigaciones[fo.abre] : null;
+  const mandan = new Set(["diagnostico"]);
+  for (const s of c.esquemas.notificacion.secciones.concat(esqI ? esqI.secciones : [])) for (const x of s.campos) if (x.si) mandan.add(x.si.campo);
+  const redibujar = () => { const y = window.scrollY; const ab = [...$("#app").querySelectorAll("details.sind")].map(d => d.open); pantallaEnoEdicion(); $("#app").querySelectorAll("details.sind").forEach((d, i) => { d.open = !!ab[i]; }); window.scrollTo(0, y); };
+  const refrescar = () => { const v = validarEno(c, r); $("#eno_val").innerHTML = avisos(v); $("#btn_completa").disabled = v.e.length > 0; };
+  $("#btn_volver").onclick = () => { Estado.editando = null; pintar(); };
+  $("#app").querySelectorAll("[data-k]").forEach(el => el.onchange = () => {
+    setRuta(r, el.dataset.k, String(el.value).trim());
+    if (mandan.has(el.dataset.k.split(".")[1])) return redibujar();
+    refrescar();
+  });
+  $("#app").querySelectorAll("[data-seg]").forEach(g => g.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const ruta = g.dataset.seg.slice(3), val = b.getAttribute("aria-pressed") === "true" ? "" : b.dataset.v;
+    setRuta(r, ruta, val);
+    if (mandan.has(ruta.split(".")[1])) return redibujar();
+    g.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === val)));
+    refrescar();
+  }));
+  $("#app").querySelectorAll("[data-eno-agregar]").forEach(b => b.onclick = () => { const k = b.dataset.enoAgregar; const l = getRuta(r, k) || []; l.push({}); setRuta(r, k, l); redibujar(); });
+  $("#app").querySelectorAll("[data-eno-quitar]").forEach(b => b.onclick = () => { const [k, i] = b.dataset.enoQuitar.split(":"); getRuta(r, k).splice(+i, 1); redibujar(); });
+  // Buscador del evento: el catálogo completo viaja en la configuración.
+  const q = $("#eno_ev_q");
+  if (q) q.oninput = () => {
+    const t = enoNorm(q.value).split(/\s+/).filter(Boolean), res = $("#eno_ev_res");
+    if (!t.length || t.join("").length < 2) { res.innerHTML = ""; return; }
+    const hallados = []; for (const e of c.catalogos.cie10) { const txt = enoNorm(e[1] + " " + e[2]); if (t.every(p => txt.includes(p))) { hallados.push(e); if (hallados.length >= 25) break; } }
+    res.innerHTML = hallados.map(e => `<div class="it" data-ev="${esc(e[0])}" role="button" tabindex="0"><div class="tx"><b>${esc(e[1])}</b><span class="small muted">${esc(e[2])}</span></div></div>`).join("") || `<p class="muted small">Sin coincidencias.</p>`;
+    res.querySelectorAll("[data-ev]").forEach(el => { const elegir = () => { n.diagnostico = el.dataset.ev; redibujar(); }; el.onclick = elegir; el.onkeydown = ev => { if (ev.key === "Enter") elegir(); }; });
+  };
+  const cam = $("#eno_ev_cambiar"); if (cam) cam.onclick = () => { n.diagnostico = ""; redibujar(); };
+  const bi = $("#btn_eno_inv");
+  if (bi) bi.onclick = () => {
+    // La investigación nace con lo que la notificación ya dice (campos 'hereda').
+    const f = r.investigacion = r.investigacion || {}, e = enoEvento(c, n.diagnostico);
+    for (const s of esqI.secciones) for (const x of s.campos) if (x.hereda && enoVacio(f[x.id])) { const v = x.hereda === "diagnostico" ? (e ? e.nombre : "") : n[x.hereda]; if (!enoVacio(v)) f[x.id] = structuredClone(v); }
+    enoDefectos(esqI.secciones, f); r.con_investigacion = true; redibujar();
+  };
+  // Sin pasar por pintar(): window.print() tiene que salir del mismo toque, o iPhone lo bloquea.
+  $("#btn_eno_imprimir").onclick = () => { Estado.enoImp = true; if (pantallaEnoImp(c, r)) window.print(); };
+  const bq = $("#btn_eno_inv_quitar");
+  if (bq) bq.onclick = () => confirmar("Se borra lo escrito en la investigación de esta notificación.", "Quitar", async () => { r.con_investigacion = false; r.investigacion = {}; redibujar(); });
+  const guardar = async estado => {
+    const limpiar = (secs, f) => { for (const s of secs) for (const x of s.campos) if (x.tipo === "lista") f[x.id] = (f[x.id] || []).filter(z => z && Object.values(z).some(w => String(w || "").trim())); };
+    limpiar(c.esquemas.notificacion.secciones, n); if (esqI && r.con_investigacion) limpiar(esqI.secciones, r.investigacion);
+    r.estado = estado; r.exportado_en = null; await guardarReg(r); Estado.regs = await leerRegs();
+    const p = validarEno(c, r).pend;
+    Estado.editando = null; Estado.aviso = estado === "COMPLETA" ? (p ? `Notificación guardada. Queda pendiente: ${p === 1 ? "falta 1 dato" : "faltan " + p + " datos"}.` : "Notificación guardada y completa.") : "Borrador guardado.";
+    pintar(); window.scrollTo(0, 0);
+  };
+  $("#btn_completa").onclick = () => guardar("COMPLETA");
+  $("#btn_borrador").onclick = () => guardar("BORRADOR");
+  const el = $("#btn_eliminar");
+  if (el) el.onclick = () => confirmar("Se elimina esta notificación de este equipo.", "Eliminar",
+    async () => { await DB.del("reg", r.uuid); Estado.regs = await leerRegs(); Estado.editando = null; pintar(); });
+}
+/* ── Imprimir los formularios oficiales (14-dic-2026) ─────────────────────────
+   Pedido del Dr. Nazas: que lo llenado sin conexión se pueda imprimir o guardar
+   en PDF. Es la misma hoja que el Word de la app (funciones_eno_facsimil.R): el
+   dibujo original de fondo y cada dato en su casilla, en azul, con las
+   posiciones de eno_fichas/facsimil_<n>.json. Mapas y dibujos viajan en la
+   configuración (c.facsimiles), no en el sitio. Si cambia una regla aquí, cambia
+   también en R: las dos tienen que dar la misma hoja.
+   ========================================================================== */
+const ENO_AZUL = "#0B3D91", ENO_LETRA = 8, ENO_MINIMA = 6, ENO_IZQ = 0.45, ENO_ARRIBA = 0.40;
+const enofTxt = v => (v == null || typeof v === "object") ? "" : String(v).trim();
+const enofIso = v => { const m = enofTxt(v).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? [m[3], m[2], m[1]] : null; };
+const enofFecha = v => { const p = enofIso(v); return p ? p.join("/") : ""; };
+const enofSinCeros = v => enofTxt(v).replace(/^0+/, "");
+// Notificación (formulario 22): lo que el papel espera, por id del mapa. Espejo de
+// eno_facsimil_valores_22(), pero leyendo el registro del tablero en vez de tr.
+function enoValores22(c, n) {
+  const v = { ...n }, e = enoEvento(c, n.diagnostico);
+  const ident = enofTxt(n.cedula);
+  v.cedula_celda = ""; v.expediente_celda = "";
+  v[n.tipo_identificador === "Expediente clínico" ? "expediente_celda" : "cedula_celda"] = ident;
+  const tp = parseInt(enofTxt(n.tipo_paciente), 10);
+  v.asegurado = tp >= 10 && tp <= 19 ? "si" : tp === 20 ? "no" : "";
+  v.edad_anios = v.edad_meses = v.edad_dias = "";
+  const ed = enofTxt(n.edad), un = enofTxt(n.edad_unidad);
+  if (ed !== "") v[{ "3": "edad_anios", "2": "edad_meses", "1": "edad_dias" }[un] || "edad_anios"] = ed;
+  v.region_salud = enofTxt(n.provincia);
+  v.diagnostico = e ? (e.cie10 + " " + e.nombre).trim() : "";
+  const caso = enofSinCeros(n.tipo_caso);
+  v.dx_confirmado = caso === "1" ? "X" : caso === "4" ? "DESCARTADO" : "";
+  v.dx_sospechoso = caso === "2" ? "X" : "";
+  v.condicion = n.hospitalizado === "si" ? "hospitalizado" : n.hospitalizado === "no" ? "ambulatorio" : "";
+  v.fallecido = n.fallecido === "si" || enofIso(n.fecha_defuncion) ? "si" : "";
+  v.clasificacion = enofSinCeros(n.clasificacion);
+  v.instalacion = c.instalacion.nombre;
+  v.region_notifica = enofTxt(n.provincia);
+  v.pz_fecha_exposicion = enofFecha(n.pz_fecha_exposicion);
+  return v;
+}
+// Investigación: lo guardado en la ficha más lo que su papel repite de la
+// notificación. Lo que es el MISMO dato de la notificación ('de_notificacion') sale
+// siempre de ella; lo heredado solo si la ficha lo dejó vacío. Espejo de
+// eno_heredar() y eno_facsimil_valores_inv().
+function enoValoresInv(c, esq, inv, n, v22) {
+  const v = structuredClone(inv || {});
+  for (const s of esq.secciones) for (const x of s.campos) {
+    if (!x.hereda) continue;
+    const de = x.hereda === "diagnostico" ? v22.diagnostico : n[x.hereda];
+    if (x.de_notificacion || enoVacio(v[x.id])) v[x.id] = structuredClone(de ?? "");
+  }
+  for (const s of esq.secciones) for (const x of s.campos) {
+    if (!x.hereda_fila || !enoVacio(v[x.id])) continue;
+    const fila = {}; for (const [sub, desde] of Object.entries(x.hereda_fila)) if (!enoVacio(n[desde])) fila[sub] = n[desde];
+    if (Object.keys(fila).length) v[x.id] = [fila];
+  }
+  const g = ["personas_menor_1", "personas_1_4", "personas_5_14", "personas_15_mas"].map(k => parseInt(enofTxt(v[k]), 10));
+  if (g.some(x => !isNaN(x))) v.personas_investigadas = String(g.reduce((a, b) => a + (isNaN(b) ? 0 : b), 0));
+  const w = { ...v22, identificacion: v22.cedula_celda + v22.expediente_celda };
+  w.cedula = w.identificacion;
+  if (!enofTxt(w.tipo_identificador) && w.identificacion) w.tipo_identificador = "Cédula";
+  for (const [k, t] of [["edad_anios", "Años"], ["edad_meses", "Meses"], ["edad_dias", "Días"]]) if (enofTxt(w[k])) { w.edad_numero = w[k]; w.edad_tipo = t; }
+  for (const k of Object.keys(w)) if (!(k in v)) v[k] = w[k];
+  return v;
+}
+// Del mapa a «puestas»: qué texto va en qué punto. Espejo de eno_facsimil_puestas().
+function enoPuestas(valores, m) {
+  const ancho = m.imagen_ancho, letra = m.letra || ENO_LETRA, out = [];
+  const poner = (txt, x, y, alin, w) => {
+    txt = enofTxt(txt); if (!txt) return;
+    let tam = letra;
+    if (alin === "izq") {
+      const cabe = t => Math.floor(w * ancho * 72 / (t * 0.52));
+      while (txt.length > cabe(tam) && tam > ENO_MINIMA) tam -= 0.5;
+      const k = cabe(tam); if (txt.length > k) txt = txt.slice(0, Math.max(1, k - 1)) + "…";
+    }
+    out.push({ txt, x, y, alin, tam });
+  };
+  const xy = o => Array.isArray(o) ? o : [o];
+  const uno = (c, valor, y = c.y) => {
+    if (c.t === "texto") poner(c.fecha ? enofFecha(valor) : valor, c.x, y, "izq", c.w);
+    else if (c.t === "multi") { for (const op of enofTxt(valor).split(",").map(s => s.trim())) { const o = c.ops[op]; if (o != null) poner("X", xy(o)[0], xy(o)[1], "centro"); } }
+    else if (c.t === "centro") poner(c.fecha ? enofFecha(valor) : c.txt ? (c.txt[enofTxt(valor)] || "") : valor, c.x, y, "centro");
+    else if (c.t === "fecha") { const p = enofIso(valor) || ["", "", ""]; p.forEach((t, k) => poner(t, c.xs[k], y, "centro")); }
+    else if (c.t === "marca") { const o = c.ops[enofTxt(valor)]; if (o != null) { const p = xy(o); poner("X", p[0], p.length >= 2 ? p[1] : y, "centro"); } }
+  };
+  for (const c of m.campos) {
+    if (c.t === "lista") {
+      const rs = Array.isArray(valores[c.id]) ? valores[c.id] : [];
+      rs.slice(0, c.ys.length).forEach((r, i) => c.cols.forEach(col => uno(col, (r || {})[col.sub], c.ys[i])));
+      continue;
+    }
+    uno(c, valores[c.id]);
+  }
+  return out;
+}
+function enoHojaHtml(m, valores, firma, uuidCaso) {
+  const izq = m.izquierda ?? ENO_IZQ, arriba = m.arriba ?? ENO_ARRIBA;
+  const datos = enoPuestas(valores, m).map(p => `<span class="eno-d${p.alin === "centro" ? " c" : ""}" style="left:${(p.x * 100).toFixed(3)}%;top:${(p.y * 100).toFixed(3)}%;font-size:${p.tam}pt">${esc(p.txt)}</span>`).join("");
+  const ahora = new Date(), f2 = x => String(x).padStart(2, "0");
+  const cuando = `${f2(ahora.getDate())}/${f2(ahora.getMonth() + 1)}/${ahora.getFullYear()} a las ${f2(ahora.getHours())}:${f2(ahora.getMinutes())}`;
+  return `<div class="eno-pag" style="width:${m.pagina.ancho}in;height:${m.pagina.alto}in"><div class="eno-hoja" style="left:${izq}in;top:${arriba}in;width:${m.imagen_ancho}in">
+      <div class="eno-lamina"><img src="${m.imagen}" alt="${esc(m.titulo)}">${datos}</div>
+      <div class="eno-pie"><p>Firma y sello de ${esc(firma)}: ______________________________________</p>
+      <p class="eno-const">Formulario ${esc(m.numero_guia)} de la Guía Nacional de Epidemiología, cuarta edición. Impreso desde EPICSSCH sin conexión el ${cuando}${Estado.entrevistador ? " por " + esc(Estado.entrevistador) : ""}. Registro ${esc(String(uuidCaso || "").slice(0, 8))}.</p></div>
+    </div></div>`;
+}
+// Qué hojas salen: la notificación y, si se llenó, su investigación.
+function enoHojas(c, r) {
+  const F = c.facsimiles || {}, n = r.notificacion || {}, v22 = enoValores22(c, n), hojas = [], faltan = [];
+  if (F["22"]) hojas.push(enoHojaHtml(F["22"], v22, "quien notifica", r.uuid)); else faltan.push("22");
+  if (r.con_investigacion) {
+    const fo = enoFormulario(c, enoCie(c, n)), esq = fo.abre ? c.esquemas.investigaciones[fo.abre] : null;
+    const num = fo.abre ? String((c.mapa.formularios[fo.abre] || {}).facsimil || "") : "";
+    if (esq && num && F[num]) hojas.push(enoHojaHtml(F[num], enoValoresInv(c, esq, r.investigacion, n, v22), "quien investiga", r.uuid));
+    else if (esq) faltan.push(num || fo.abre);
+  }
+  return { hojas, faltan };
+}
+// @page general del sitio es oficio horizontal (registro diario): mientras se
+// imprime un formulario oficial, oficio vertical sin márgenes (la hoja los trae).
+function enoPaginaVertical(si) {
+  let st = document.getElementById("eno_page");
+  if (si && !st) { st = document.createElement("style"); st.id = "eno_page"; st.textContent = "@page{size:8.5in 14in;margin:0}"; document.head.appendChild(st); }
+  if (!si && st) st.remove();
+}
+function pantallaEnoImp(c, r) {
+  const { hojas, faltan } = enoHojas(c, r), hay = hojas.length > 0;
+  $("#fab").classList.add("oculto"); enoPaginaVertical(hay);
+  $("#app").innerHTML = `<div class="card no-print"><div class="btns" style="margin-top:0"><button class="btn" id="btn_eno_imp_volver" type="button">← Volver a la notificación</button>
+      ${hay ? `<button class="btn pri" id="btn_eno_imp" type="button">Imprimir / guardar PDF</button>` : ""}</div>
+    <h1>Formularios oficiales para imprimir</h1>
+    <p class="small muted">${hojas.length === 2 ? "Notificación individual (formulario 22) y su investigación, en dos hojas" : "Notificación individual (formulario 22)"}, en papel oficio vertical, como el original. Sale lo que está en pantalla, aunque no esté guardado. Para el PDF elija «Guardar como PDF» como impresora y, si lo pregunta, papel Oficio (Legal), orientación vertical y escala al 100 %. En iPhone o iPad, en la ventana de impresión toque Compartir y luego Guardar en Archivos.</p>
+    ${faltan.length ? `<div class="aviso warn">Esta configuración no trae ${faltan.length === 1 ? "el dibujo del formulario " + esc(faltan[0]) : "los dibujos de los formularios " + esc(faltan.join(" y "))}. Pida a Epidemiología una configuración nueva de Notificación Individual.</div>` : ""}
+    ${r.con_investigacion ? "" : `<p class="small">Sin investigación llenada: sale solo la notificación.</p>`}
+    <div class="aviso info">La hoja lleva el nombre y la identificación del paciente. Entréguela solo a quien corresponda y no la deje guardada en carpetas compartidas.</div></div>
+    ${hay ? `<div class="eno-vista">${hojas.join("")}</div>` : ""}`;
+  $("#btn_eno_imp_volver").onclick = () => { Estado.enoImp = false; enoPaginaVertical(false); pintar(); window.scrollTo(0, 0); };
+  const b = $("#btn_eno_imp"); if (b) b.onclick = () => window.print();
+  return hay;
+}
+/* ── Enviar las notificaciones ───────────────────────────────────────────── */
+function pantallaEnviarEno() {
+  const c = cfgActiva(), regs = regsDe(c, "NOTIF");
+  const comp = regs.filter(r => r.estado === "COMPLETA"), pend = comp.filter(r => !r.exportado_en), borr = regs.filter(r => r.estado === "BORRADOR");
+  $("#app").innerHTML = `<div class="card"><h2>Enviar a Notificación Individual</h2>
+    <p>${plural(pend.length, "notificación completa sin enviar", "notificaciones completas sin enviar")} · ${comp.length - pend.length} ya enviadas · ${plural(borr.length, "borrador", "borradores")} (no se envían).</p>
+    <p class="small muted">El archivo sale cifrado, con el nombre y la identificación del paciente dentro: solo la app lo puede abrir. Mándelo por WhatsApp o correo a Epidemiología, que lo carga en Notificación Individual, botón Sin conexión. Cargarlo dos veces no duplica nada.</p>
+    <div id="msg"></div>
+    <div class="btns"><button class="btn pri" id="btn_env" type="button" ${pend.length ? "" : "disabled"}>Enviar las ${pend.length} sin enviar</button>
+    <button class="btn" id="btn_env_todo" type="button" ${comp.length ? "" : "disabled"}>Volver a enviar todo (${comp.length})</button></div></div>`;
+  const env = async lista => {
+    try {
+      // La investigación viaja solo si se llenó.
+      const sobre = await sobreIa(c, lista.map(r => ({ ...r, investigacion: r.con_investigacion ? r.investigacion : {} })));
+      const nombre = `notificacion_${c.ref}_${hoyISO()}_${lista.length}casos.json`.replace(/[^A-Za-z0-9_.-]/g, "_");
+      const res = await entregarArchivo(nombre, JSON.stringify(sobre));
+      if (res === "cancelado") return;
+      const ahora = new Date().toISOString();
+      for (const r of lista) { r.exportado_en = ahora; await guardarReg(r); }
+      Estado.regs = await leerRegs();
+      Estado.aviso = res === "compartido" ? `Se compartió el archivo con ${plural(lista.length, "notificación", "notificaciones")}.` : `Se descargó ${nombre}. Mándelo a Epidemiología.`;
+      Estado.tab = "notifs"; pintar();
     } catch (err) { $("#msg").innerHTML = `<div class="aviso bad">No se pudo preparar el archivo: ${esc(err.message || err)}</div>`; }
   };
   $("#btn_env").onclick = () => env(pend);

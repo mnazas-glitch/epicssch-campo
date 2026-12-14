@@ -1,10 +1,13 @@
 // EPICSSCH Campo: deja la página guardada en el equipo para abrirla sin internet.
 // Cambie VERSION en cada publicación: así el equipo toma la página nueva.
-const VERSION = "campo-1.4.13";
+// Las copias de este sitio y las del otro (Campo y Formularios comparten dirección) llevan
+// prefijos distintos: cada uno borra solo las suyas.
+const PREFIJO = "campo-";
+const VERSION = "campo-1.5.1";
 const ARCHIVOS = ["./", "index.html", "manifest.webmanifest", "icono-180.png", "icono-192.png", "icono-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith(PREFIJO) && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // Primero la red (para tomar la versión nueva si hay señal) y, sin señal, la copia guardada.
 self.addEventListener("fetch", e => {
