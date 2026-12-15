@@ -159,17 +159,20 @@ details.sind[open] summary::after{content:"\2212"}
   .eno-pag:last-child{break-after:auto;page-break-after:auto}
   .eno-pag *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
-/* Formulario IAAS 408 para imprimir: hoja carta, tablas como el Word de la app */
+/* Formulario IAAS 408 para imprimir: hoja carta, el formato del Word de la app */
 .iaf-vista{overflow:auto;background:#e5e7eb;padding:8px;border-radius:8px}
-.iaf-hoja{background:#fff;width:8.5in;min-height:11in;box-sizing:border-box;padding:.85in 1.35in .5in 1.2in;margin:0 auto 10px;box-shadow:0 1px 4px rgba(0,0,0,.25);font-family:Arial,Helvetica,sans-serif;font-size:6.5pt;color:#000;line-height:1.2}
+.iaf-hoja{background:#fff;width:8.5in;min-height:11in;box-sizing:border-box;padding:.6in .65in;margin:0 auto 10px;box-shadow:0 1px 4px rgba(0,0,0,.25);font-family:Arial,Helvetica,sans-serif;font-size:8.5pt;color:#000;line-height:1.15}
 .iaf-t{width:100%;border-collapse:collapse;table-layout:fixed}
-.iaf-t td{border:.5pt solid #000;padding:.5pt 2.5pt .5pt 3.5pt;overflow-wrap:anywhere;white-space:pre-wrap;font-size:6.5pt;line-height:8.8pt;font-family:Arial,Helvetica,sans-serif;color:#000;text-align:left}
-.iaf-p{white-space:pre-wrap}
-.iaf-p{margin:0}
-.iaf-v{font-weight:700;color:#0B3D91}
-.iaf-m{font-family:"Segoe UI Symbol","Apple Symbols",sans-serif;font-size:8pt}
-.iaf-m.on{color:#0B3D91}
-.iaf-pie{margin:8pt 0 0;font-size:6pt;color:#555}
+.iaf-t tr{break-inside:avoid;page-break-inside:avoid}
+.iaf-t td{border:.5pt solid #000;padding:2pt 4pt;font-size:8.5pt;line-height:1.15;color:#000;text-align:left;vertical-align:middle;white-space:pre-wrap;overflow-wrap:anywhere}
+.iaf-t td.iaf-g{background:#D9D9D9}
+.iaf-v,.iaf-t td.iaf-v{font-weight:700;color:#0B3D91}
+.iaf-e{margin:0;text-align:center;font-weight:700;font-size:9pt}
+.iaf-tit{margin:0 0 2pt;font-weight:700;font-size:10pt}
+.iaf-s{margin:5pt 0 1pt;font-weight:700;font-size:9pt;break-after:avoid;page-break-after:avoid}
+.iaf-fin{margin-top:14pt;break-inside:avoid;page-break-inside:avoid}
+.iaf-firma td{height:34pt;vertical-align:top}
+.iaf-pie{margin:3pt 0 0;font-size:7pt;color:#444}
 @media print{
   .iaf-vista{overflow:visible;background:none;padding:0;border-radius:0}
   .iaf-hoja{width:auto;min-height:0;padding:0;margin:0;box-shadow:none;break-after:page;page-break-after:always}
@@ -193,7 +196,7 @@ label.f.inf,.inf{color:#b45309;font-weight:700}
 /* ============================================================================
    MOTOR COMÚN (almacenamiento cifrado, clave de acceso, exportación cifrada)
    ========================================================================== */
-const APP_VERSION = "1.5.2";
+const APP_VERSION = "1.5.3";
 // Una sola fuente, dos publicaciones (24-nov-2026). "CAMPO": el tablero de terreno
 // (brotes, desastres, perifoco, vacunación). "FORMULARIOS": los formularios
 // oficiales (ficha IAAS 408 y notificación individual), que se publican en la
@@ -1822,336 +1825,93 @@ function pantallaEnviarIa() {
 }
 
 /* ============================================================================
-   IAAS 408 — formulario oficial para imprimir o guardar en PDF (14-dic-2026)
-   Pedido del Dr. Nazas: que la ficha de IAAS llenada sin conexión se pueda
-   imprimir, como la notificación. Es la misma hoja que el Word de la app
-   (funciones_iaas_facsimil.R): el formulario de la Resolución 408 rehecho
-   renglón por renglón (no se usa la imagen de la Gaceta: baja resolución y
-   sello de Asesoría Legal), hoja carta, una hoja general y una del formulario
-   específico por cada infección. Las piezas son las mismas que en R (texto,
-   valor en azul, círculo, celda con su ancho en %, fila, tabla) y se dibujan en
-   HTML en vez de Word. Si cambia un formulario en R, cambia aquí también.
+   IAAS 408 — formulario oficial para imprimir o guardar en PDF
+   Es la misma hoja que el Word que emite la app (funciones_iaas_emitir.R), el
+   formato que eligió el Dr. Nazas el 24-nov-2026: no el calco renglón por renglón.
+   Se arma desde el esquema que viaja en la configuración, en el mismo orden: un
+   campo nuevo en ficha_iaas_408.json sale aquí sin tocar nada. Las reglas
+   (anchos, marcas, títulos, pie) son las de R: si cambian allá, cambian aquí.
    ========================================================================== */
-const IAF = { ancho: 8568, letra: 13, titulo: 14, alto: 196, pag: "8.5in 11in", margen: "0.85in 1.35in 0.5in 1.2in" };
-const iafT = (s, b = false, tam = null) => ({ t: "txt", s: String(s ?? ""), b, tam });
-const iafV = s => ({ t: "txt", s: s == null ? "" : String(s), b: true, azul: true });
-const iafM = on => ({ t: "mark", on: !!on });
-const iafBR = () => ({ t: "br" });
-const iafP = (...xs) => xs.flat(Infinity).filter(x => x != null && x !== "").map(x => typeof x === "string" ? iafT(x) : x);
-// Celda: ancho en % de la tabla; o = { vm: "inicia" | "sigue", sombra, centro, medio }.
-const iafC = (ancho, cont = [], o = {}) => ({ ancho, piezas: iafP(cont), ...o });
-const iafF = (celdas, alto = null) => ({ celdas, alto });
-function iafRun(p) {
-  if (p.t === "br") return "<br>";
-  if (p.t === "mark") return `<span class="iaf-m${p.on ? " on" : ""}">${p.on ? "●" : "○"}</span>`;
-  if (!p.s) return "";
-  const st = [p.tam ? `font-size:${p.tam / 2}pt` : "", p.b ? "font-weight:700" : ""].filter(Boolean).join(";");
-  return `<span${p.azul ? ' class="iaf-v"' : ""}${st ? ` style="${st}"` : ""}>${esc(p.s)}</span>`;
+const IAF_ENCABEZADO = ["República de Panamá", "Ministerio de Salud – Caja de Seguro Social – Instituciones Privadas",
+  "Dirección General de Salud Pública", "Departamento Nacional de Epidemiología",
+  "Formulario de Investigación General para las Infecciones asociadas a la atención de salud"];
+const IAF_TITULOS = {
+  navmi: "FORMULARIO DE INVESTIGACIÓN PARA NEUMONÍA ASOCIADA A VENTILACIÓN MECÁNICA INVASIVA",
+  its_cvc: "FORMULARIO DE INVESTIGACIÓN PARA INFECCIÓN DEL TORRENTE SANGUÍNEO ASOCIADA A CATÉTER VENOSO CENTRAL",
+  itu_cup: "FORMULARIO DE INVESTIGACIÓN PARA INFECCIÓN DEL TRACTO URINARIO ASOCIADA A CATÉTER URINARIO PERMANENTE",
+  isq: "FORMULARIO DE INVESTIGACIÓN PARA INFECCIÓN DE SITIO QUIRÚRGICO",
+  otras: "FORMULARIO DE INVESTIGACIÓN PARA OTRAS IAAS NO ASOCIADAS A DISPOSITIVOS INVASIVOS" };
+const IAF_ANCHO_3 = ["direccion", "diagnostico_ingreso", "comorbilidades_cuales", "instalacion_previa", "hospital_traslado",
+  "comentarios", "definicion_caso", "isq_cirugia_realizada"];
+const iafTxt = v => (v == null || typeof v === "object") ? "" : String(v).trim();
+const iafFecha = v => { const m = iafTxt(v).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
+// Opciones como en el papel: [{ on, txt }]. Solo la marcada va en azul.
+const iafMarcas = (pares, elegida) => pares.map(([v, r]) => ({ on: v === elegida, txt: r }));
+const iafMarcasTxt = ms => ms.map(m => (m.on ? "● " : "○ ") + m.txt).join("   ");
+function iafValor(x, f, form) {
+  const v = f[x.id];
+  if (x.tipo === "si_no") return iafMarcas(IA_SN, v);
+  if (x.tipo === "fecha") return iafFecha(v);
+  if (x.tipo === "opcion") {
+    const o = x.ops || (x.ops_por_formulario && form ? x.ops_por_formulario[form] : null), t = iafTxt(v);
+    if (!Array.isArray(o) || o.length > 4) return t;
+    const ps = o.map(q => Array.isArray(q) ? q : [q, q]), ms = iafMarcas(ps, t);
+    if (t && !ps.some(p => p[0] === t)) ms.push({ on: true, txt: t });   // un valor que ya no está entre las opciones no se pierde
+    return ms;
+  }
+  return iafTxt(v);
 }
-// La rejilla de columnas, como .fac_tabla_xml: los cortes de cada fila, fundidos si
-// quedan a menos de 30 twips, y cada celda abarca las columnas que cubre.
-function iafTabla(filas) {
-  const W = IAF.ancho;
-  const cortes = filas.map(fl => { let s = 0; const b = fl.celdas.map(c => Math.round((s += c.ancho) / 100 * W)); b[b.length - 1] = W; return b; });
-  const todos = [...new Set(cortes.flat())].sort((a, b) => a - b), rej = [];
-  for (const x of todos) { if (!rej.length || x - rej[rej.length - 1] > 30) rej.push(x); else if (x === W) rej[rej.length - 1] = W; }
-  const cerca = x => rej.reduce((m, r) => Math.abs(r - x) < Math.abs(m - x) ? r : m, rej[0]);
-  const cols = rej.map((r, i) => r - (i ? rej[i - 1] : 0));
-  const pos = cortes.map(b => { const fin = b.map(cerca); return fin.map((f, j) => ({ ini: j ? fin[j - 1] : 0, fin: f })); });
-  let h = `<table class="iaf-t"><colgroup>${cols.map(w => `<col style="width:${(w / W * 100).toFixed(3)}%">`).join("")}</colgroup>`;
-  filas.forEach((fl, k) => {
-    h += `<tr style="height:${(fl.alto || IAF.alto) / 20}pt">`;
-    fl.celdas.forEach((c, j) => {
-      if (c.vm === "sigue") return;
-      const { ini, fin } = pos[k][j], span = rej.filter(r => r > ini && r <= fin).length;
-      let rs = 1;
-      if (c.vm === "inicia") for (let q = k + 1; q < filas.length; q++) { const z = filas[q].celdas.findIndex((d, i) => d.vm === "sigue" && pos[q][i].ini === ini); if (z < 0) break; rs++; }
-      const va = c.medio || c.vm ? "middle" : "bottom";
-      h += `<td${span > 1 ? ` colspan="${span}"` : ""}${rs > 1 ? ` rowspan="${rs}"` : ""} style="vertical-align:${va};${c.centro ? "text-align:center;" : ""}${c.sombra ? "background:#D9D9D9;" : ""}">${c.piezas.map(iafRun).join("")}</td>`;
-    });
-    h += "</tr>";
-  });
+function iafAncho(x, val) {
+  if (x.id === "nombre") return 2;
+  if (IAF_ANCHO_3.includes(x.id)) return 3;
+  const n = `${x.et}: ${Array.isArray(val) ? iafMarcasTxt(val) : val}`.length;
+  return n > 92 ? 3 : n > 44 ? 2 : 1;
+}
+// celdas: { et, val, ancho, sombra }. Tres columnas; la última de una fila incompleta llega al borde.
+function iafCeldas(celdas) {
+  const filas = []; let fila = [], usados = 0;
+  const cerrar = () => { if (fila.length) { fila[fila.length - 1].span += 3 - usados; filas.push(fila); fila = []; usados = 0; } };
+  for (const c of celdas) {
+    const a = c.ancho || 1;
+    if (usados + a > 3) cerrar();
+    fila.push({ ...c, span: a }); usados += a;
+    if (usados === 3) cerrar();
+  }
+  cerrar();
+  const val = v => Array.isArray(v) ? v.map(m => `<span${m.on ? ' class="iaf-v"' : ""}>${m.on ? "●" : "○"} ${esc(m.txt)}</span>`).join("   ") : v ? `<span class="iaf-v">${esc(v)}</span>` : "";
+  return `<table class="iaf-t"><colgroup><col><col><col></colgroup>${filas.map(fl => `<tr>${fl.map(c =>
+    `<td${c.span > 1 ? ` colspan="${c.span}"` : ""}${c.clase ? ` class="${c.clase}"` : ""}>${c.et ? (c.sombra ? `<b>${esc(c.et)}</b>` : esc(c.et) + ": ") : ""}${val(c.val)}</td>`).join("")}</tr>`).join("")}</table>`;
+}
+function iafLista(x, f) {
+  const filas = Array.isArray(f[x.id]) ? f[x.id] : [], n = Math.max(filas.length, 3), w = x.sub.map((s, i) => i ? 1 : 1.8), tot = w.reduce((a, b) => a + b, 0);
+  let h = `<table class="iaf-t"><colgroup>${w.map(q => `<col style="width:${(q / tot * 100).toFixed(3)}%">`).join("")}</colgroup><tr>${x.sub.map(s => `<td>${esc(s.et || s.id)}</td>`).join("")}</tr>`;
+  for (let i = 0; i < n; i++) h += `<tr>${x.sub.map(s => { const v = (filas[i] || {})[s.id]; return `<td class="iaf-v">${esc(s.tipo === "fecha" ? iafFecha(v) : iafTxt(v)) || "&nbsp;"}</td>`; }).join("")}</tr>`;
   return h + "</table>";
 }
-const iafPar = (piezas, o = {}) => `<p class="iaf-p" style="margin-top:${(o.antes || 0) / 20}pt;${o.centro ? "text-align:center;" : ""}${o.alto ? `min-height:${o.alto}pt;` : ""}">${iafP(piezas).map(iafRun).join("")}</p>`;
-const iafTitulo = (s, tam = null, antes = 50) => iafPar([iafT(s, true, tam || IAF.titulo)], { antes });
-const iafCentro = lineas => lineas.map(s => iafPar([iafT(s, true, IAF.titulo)], { centro: true })).join("");
-// Lectura de la ficha con la forma en que se escribe en el papel (.fac_lector).
-function iafLector(f) {
-  const s1 = v => (v == null || typeof v === "object") ? "" : String(v);
-  const tx = id => s1(f[id]);
-  const fe = v => { const t = s1(v).trim(); let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return `${m[3]}/${m[2]}/${m[1]}`; m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}/${m[3]}` : ""; };
-  const fx = id => s1((f.factores || {})[id]);
-  const sino = (valor, orden = ["si", "no"]) => orden.flatMap(k => [iafM(valor === k), iafT({ si: "Sí", no: "No" }[k] + "  ")]);
-  const ops = (valor, pares) => pares.flatMap(([v, r]) => [iafM(valor === v), iafT(" " + r + "   ")]);
-  const lista = id => Array.isArray(f[id]) ? f[id] : [];
-  return { tx, fe, fecha: id => fe(f[id]), fx, sino, ops, lista, sn: (id, orden) => sino(tx(id), orden), fsn: id => sino(fx(id)) };
-}
-const iafCampo = (it, c, L) => { if (!it) return ""; const z = it[c.id]; return c.fecha ? L.fe(z) : (z == null || typeof z === "object") ? "" : String(z); };
-// Renglones con tipo impreso (dispositivos, muestras): se marca el que la ficha tiene;
-// lo que traiga de más se agrega al final (.fac_filas_tipo).
-function iafFilasTipo(L, lista, tipos, anchos, campos, otro = null) {
-  const usados = lista.map(() => false), filas = [];
-  const tipoDe = it => (it && it.tipo != null) ? String(it.tipo) : "";
-  const una = (rot, it, marcado) => iafF([iafC(anchos[0], ["     ", iafM(marcado), iafT("     " + rot)]), ...campos.map((c, j) => iafC(anchos[j + 1], [iafV(iafCampo(it, c, L))]))]);
-  for (const t of tipos) {
-    const i = lista.findIndex((it, q) => !usados[q] && tipoDe(it).toLowerCase() === t.toLowerCase());
-    if (i >= 0) usados[i] = true;
-    filas.push(una(otro && t === otro ? t + ":" : t, i >= 0 ? lista[i] : null, i >= 0));
+function iafSeccion(s, f, form) {
+  let out = "", celdas = [];
+  const soltar = () => { if (celdas.length) out += iafCeldas(celdas); celdas = []; };
+  const grupo = t => celdas.push({ et: t, ancho: 3, sombra: true, clase: "iaf-g" });
+  if (s.almacen === "factores") {
+    const fx = f.factores || {}; let g0 = "";
+    for (const x of s.factores) { const g = x[2] || ""; if (g && g !== g0) grupo(g.toUpperCase()); g0 = g; celdas.push({ et: x[1], val: iafMarcas(IA_SN, fx[x[0]]) }); }
+    for (const x of (s.otros || [])) celdas.push({ et: x[1], val: iafTxt(fx[x[0]]), ancho: 3 });
+  } else {
+    let neo = false;
+    for (const x of s.campos) {
+      if (x.aux) continue;   // lo que la norma no trae no se imprime como campo
+      if (x.solo_formulario && form && !x.solo_formulario.includes(form) && x.id !== "localizacion") continue;
+      if (x.id.startsWith("neo_") && !neo) { grupo("Uso exclusivo para neonatos (datos del nacimiento)"); neo = true; }
+      if (x.tipo === "lista") { soltar(); out += iafLista(x, f); continue; }
+      if (x.tipo === "multi") { soltar(); const el = f[x.id] || []; out += iafCeldas(x.ops.map(o => ({ val: [{ on: el.includes(o[0]), txt: o[1] }] }))); continue; }
+      let v = iafValor(x, f, form);
+      if (x.id === "identificacion" && v && iafTxt(f.tipo_identificacion)) v += ` (${iafTxt(f.tipo_identificacion).toLowerCase()})`;
+      celdas.push({ et: x.et, val: v, ancho: iafAncho(x, v) });
+    }
   }
-  lista.forEach((it, q) => { if (!usados[q]) filas.push(una(tipoDe(it), it, true)); });
-  return filas;
+  soltar();
+  return `<p class="iaf-s">${esc(s.titulo.toUpperCase())}</p>${out}`;
 }
-function iafFilasLibres(L, lista, anchos, campos, minimo) {
-  const n = Math.max(lista.length, minimo), out = [];
-  for (let i = 0; i < n; i++) out.push(iafF(campos.map((c, j) => iafC(anchos[j], [iafV(iafCampo(lista[i], c, L))]))));
-  return out;
-}
-// Formulario general (página 103 de la norma).
-function iafGeneral(f, esq) {
-  const L = iafLector(f), loc = Array.isArray(f.localizacion) ? f.localizacion : [];
-  let cl = null; for (const s of esq.general.secciones) for (const c of (s.campos || [])) if (c.id === "localizacion") cl = c;
-  const lo = i => { const o = cl && cl.ops[i - 1]; if (!o) return []; const [v, r] = Array.isArray(o) ? o : [o, o]; return ["          ", iafM(loc.includes(v)), iafT("       " + r)]; };
-  const signos = iafFilasLibres(L, L.lista("signos_sintomas"), [60, 40], [{ id: "signo" }, { id: "fecha", fecha: true }], 4);
-  const movs = iafFilasLibres(L, L.lista("movimientos"), [41.5, 18, 15, 25.5], [{ id: "sala" }, { id: "cama" }, { id: "fecha_ingreso", fecha: true }, { id: "fecha_transferencia", fecha: true }], 3);
-  const C = iafC, F = iafF, V = iafV;
-  return [
-    iafCentro(["República de Panamá", "Ministerio de Salud – Caja de Seguro Social – Instituciones Privadas", "Dirección General de Salud Pública",
-      "Departamento Nacional de Epidemiología", "Formulario de Investigación General para las Infecciones asociadas a la atención de salud"]),
-    iafTitulo("DATOS PERSONALES DEL PACIENTE", null, 140),
-    iafTabla([
-      F([C(70.2, ["Nombre: ", V(L.tx("nombre"))]), C(29.8, ["Identificación: ", V(L.tx("identificacion"))])]),
-      F([C(37.8, ["Sexo:   ", L.ops(L.tx("sexo"), [["Hombre", "Hombre"], ["Mujer", "Mujer"]])]), C(32.4, ["Fecha de nacimiento: ", V(L.fecha("fecha_nacimiento"))]), C(29.8, ["Edad: ", V(L.tx("edad"))])]),
-      F([C(37.8, ["Región de Salud: ", V(L.tx("region_salud"))]), C(32.4, ["Distrito: ", V(L.tx("distrito"))]), C(29.8, ["Corregimiento: ", V(L.tx("corregimiento"))])]),
-      F([C(70.2, ["Dirección: ", V(L.tx("direccion"))]), C(29.8, ["Seguro social: ", L.sn("seguro_social")])]),
-      F([C(100, [iafT("Uso exclusivo para neonatos (datos del nacimiento)", true)], { sombra: true })]),
-      F([C(37.8, ["Peso al nacer:   ", V(L.tx("neo_peso_nacer_kg")), "   kg"]), C(62.2, ["Edad gestacional:   ", V(L.tx("neo_edad_gestacional_sem")), "   semanas"])]),
-      F([C(100, ["Lugar de nacimiento:        ", L.ops(L.tx("neo_lugar_nacimiento"), [["Hospital", "Hospital        "], ["Extrahospitalario", "Extrahospitalario"]])])])]),
-    iafTitulo("ANTECEDENTES PERSONALES"),
-    iafTabla([
-      F([C(100, ["Ingreso hospitalario previo en los últimos 6 meses:   ", L.sn("ingreso_previo_6m"), "               Fecha de egreso: ", V(L.fecha("fecha_egreso_previo"))])]),
-      F([C(100, ["Nombre de la instalación donde estuvo hospitalizado previamente: ", V(L.tx("instalacion_previa"))])]),
-      F([C(100, ["Comorbilidades:  ", L.sn("comorbilidades", ["no", "si"])])]),
-      F([C(35, ["En caso afirmativo, indicar comorbilidades"], { medio: true }), C(65, [V(L.tx("comorbilidades_cuales"))])], 430)]),
-    iafTitulo("INFORMACIÓN CLINICO-EPIDEMIOLÓGICA ACTUAL"),
-    iafTabla([
-      F([C(100, ["Fecha de ingreso:        ", V(L.fecha("fecha_ingreso"))])]),
-      F([C(100, ["Diagnóstico de ingreso: ", V(L.tx("diagnostico_ingreso"))])], 640),
-      F([C(60, ["Fecha de inicio de síntomas de IAAS:       ", V(L.fecha("fecha_inicio_sintomas"))]), C(40, ["Días intrahospitalarios: ", V(f.dias_intrahospitalarios == null ? "" : String(f.dias_intrahospitalarios))])]),
-      F([C(60, ["Signos y Síntomas asociados a la infección"]), C(40, ["Fecha de signos y síntomas"])])]),
-    iafTabla(signos),
-    iafTabla([
-      F([C(60, ["Fecha de notificación de IAAS:       ", V(L.fecha("fecha_notificacion"))]), C(40, ["Ubicación del paciente:  ", L.ops(L.tx("ubicacion_paciente"), [["UCI", "UCI"], ["Sala", "Sala"]])])], 300),
-      F([C(60, ["Consulta a Infectología / Medicina Interna:      ", L.sn("consulta_infectologia")]),
-        C(40, ["Condición de paciente:  ", L.ops(L.tx("condicion_paciente"), [["Vivo", "Vivo"], ["Muerto", "Muerto"]]), iafBR(), "Fecha defunción: ", V(L.fecha("fecha_defuncion"))])], 380)]),
-    iafTitulo("MOVIMIENTO DEL PACIENTE", null, 0),
-    iafTabla([
-      F([C(60, ["Paciente trasladado de otro hospital:        ", L.sn("trasladado_otro_hospital")]), C(40, ["Fecha del traslado: ", V(L.fecha("fecha_traslado"))])]),
-      F([C(100, ["Hospital que realizó el traslado: ", V(L.tx("hospital_traslado"))])]),
-      F([C(100, ["Tiempo de estancia hospitalaria en esa instalación: ", V(L.tx("estancia_hospital_traslado")), "                    Sala/Servicio: ", V(L.tx("sala_servicio"))])]),
-      F([C(100, [iafT("Movimiento Intrahospitalario", true), "                              Paciente transferido hacia otras salas/unidad:   ", L.sn("transferido_otras_salas")])], 300),
-      F([C(41.5, ["Sala/Unidad"]), C(18, ["Cama"]), C(15, ["Fecha de ingreso"]), C(25.5, ["Fecha de transferencia"])])]),
-    iafTabla(movs),
-    iafTitulo("LOCALIZACIÓN O SITIO DE INFECCIÓN", null, 0),
-    iafTabla([1, 2, 3, 4].map(i => F([C(32, lo(i)), C(33, lo(i + 4)), C(35, lo(i + 8))], 190)))
-  ].join("");
-}
-// Definición de caso: cada círculo del original cubre una o más opciones del catálogo.
-function iafDefinicion(L, form, esq, grupos) {
-  let campo = null; for (const s of esq.cierre.secciones) for (const c of (s.campos || [])) if (c.id === "definicion_caso") campo = c;
-  const opc = ((campo && campo.ops_por_formulario[form]) || []).map(o => Array.isArray(o) ? o[0] : o), act = L.tx("definicion_caso");
-  return grupos.flatMap(g => [iafM(!!act && g.i.some(i => opc[i - 1] === act)), iafT(g.rotulo + "  ")]);
-}
-// Pie de cada formulario específico: laboratorio, medidas, clasificación e investigador.
-function iafCierre(L, form, o) {
-  const C = iafC, F = iafF, V = iafV, nav = form === "navmi";
-  const lab = iafFilasTipo(L, L.lista("muestras"), o.muestras, o.anchosLab, [{ id: "fecha_toma", fecha: true }, { id: "microorganismo" }], o.labOtro);
-  const antTit = o.antibiogramaEnTitulo !== false;
-  if (!antTit) lab.push(F([C(100, [iafT("Adjuntar Antibiograma", true)])]));
-  const med = iafFilasLibres(L, L.lista("medidas"), [50, 50], [{ id: "medida" }, { id: "fecha", fecha: true }], o.medidasMin);
-  const com = L.tx("comentarios"), antes = o.antes || 0;
-  const clasif = [
-    F([C(100, ["Criterio de Caso:     ", L.ops(L.tx("criterio_caso"), [["Sospechoso", "Sospechoso        "], ["Confirmado", "Confirmado          "], ["Descartado", "Descartado"]])])], 280),
-    F([C(100, ["Definición de Caso: ", o.definicion])], o.altoDefinicion || 420)];
-  if (o.comentarios || com) clasif.push(F([C(100, ["Comentarios: ", V(com)])], o.comentarios ? 620 : 300));
-  const tI = nav ? 16 : null;
-  return [
-    iafTitulo(antTit ? "LABORATORIO (Adjuntar Antibiograma)" : "LABORATORIO", null, antes),
-    iafTabla([F([C(o.anchosLab[0], ["Tipo de Muestra"]), C(o.anchosLab[1], ["Fecha de toma de muestra"]), C(o.anchosLab[2], ["Microorganismo aislado"])]), ...lab]),
-    iafTitulo("MEDIDAS DE PREVENCIÓN Y CONTROL APLICADAS", null, antes),
-    iafTabla([F([C(50, ["Medidas aplicadas"]), C(50, ["Fecha de aplicación"])]), ...med]),
-    iafTitulo("CLASIFICACIÓN DE LA IAAS", null, antes),
-    iafTabla(clasif),
-    iafTitulo("DATOS DEL INVESTIGADOR", nav ? 17 : null, antes),
-    iafTabla([F([C(51, [iafT(o.rotuloInvestigador || "Nombre del Investigador: ", false, tI), V(L.tx("investigador"))]),
-      C(26, [iafT("Cargo: ", false, tI), V(L.tx("investigador_cargo"))]), C(23, [iafT("Fecha: ", false, tI), V(L.fecha("fecha_investigacion"))])], nav ? 300 : 420)])
-  ].join("");
-}
-const IAF_FORMS = {
-  // Neumonía asociada a ventilación mecánica invasiva (página 104 de la norma).
-  navmi(f, esq) {
-    const L = iafLector(f), C = iafC, F = iafF, V = iafV;
-    const fa = (r, id, salto = false) => [r, salto ? iafBR() : " ", L.fsn(id)];
-    const rot = (s, vm) => C(11, [iafT(s, true, 12)], { vm });
-    const disp = iafFilasTipo(L, L.lista("dispositivos"), ["Ventilador mecánico invasivo", "Tubo endotraqueal", "Traqueostomía"], [36.5, 32.5, 31], [{ id: "fecha_colocacion", fecha: true }, { id: "fecha_retiro", fecha: true }]);
-    return [
-      iafTitulo("FORMULARIO DE INVESTIGACIÓN PARA NEUMONIA ASOCIADA A VENTILACIÓN MECÁNICA INVASIVA", 17, 0),
-      iafTitulo("DISPOSITIVO INVASIVO/PROCEDIMIENTO", null, 0),
-      iafTabla([F([C(36.5, ["Tipo de dispositivo invasivo"]), C(32.5, ["Fecha de colocación (d/m/año)"]), C(31, ["Fecha de retiro (d/m/año)"])]), ...disp]),
-      iafTitulo("FACTORES DE RIESGO RELACIONADOS AL PACIENTE", null, 0),
-      iafTabla([
-        F([C(26, fa("Inmunosupresión:", "nav_inmunosupresion")), C(35, fa("Patología basal:", "nav_patologia_basal")), C(39, fa("Alteración de la conciencia:", "nav_alteracion_conciencia"))]),
-        F([C(26, fa("Comorbilidad:", "nav_comorbilidad")), C(74, ["Otros: ", V(L.fx("nav_paciente_otros"))])]),
-        F([C(26, [iafT("En caso de neonatos", true)], { vm: "inicia" }), C(35, fa("Prematuridad:", "nav_neo_prematuridad")), C(39, fa("Bajo peso al nacer:", "nav_neo_bajo_peso"))]),
-        F([C(26, [], { vm: "sigue" }), C(35, fa("APGAR menor 7 a los 5 min:", "nav_neo_apgar_menor_7")), C(39, fa("Anomalías congénitas:", "nav_neo_anomalias_congenitas"))]),
-        F([C(26, [], { vm: "sigue" }), C(35, fa("Sufrimiento fetal:", "nav_neo_sufrimiento_fetal")), C(39, fa("Madre con corioamnionitis:", "nav_neo_madre_corioamnionitis"))]),
-        F([C(26, [], { vm: "sigue" }), C(74, ["Otros: ", V(L.fx("nav_neo_otros"))])])]),
-      iafTitulo("FACTORES RELACIONADOS CON LA ATENCIÓN", null, 0),
-      iafTabla([
-        F([rot("ADULTOS", "inicia"), C(30, fa("Traqueostomía temprana:", "nav_ad_traqueostomia_temprana")), C(26, fa("Re-intubación:", "nav_ad_reintubacion")), C(33, fa("Uso de probióticos:", "nav_ad_probioticos"))]),
-        F([rot("", "sigue"), C(30, fa("Cepillado de dientes:", "nav_ad_cepillado_dientes")), C(26, fa("Hospitalización prolongada:", "nav_ad_hospitalizacion_prolongada", true)),
-          C(33, fa("Exposición prolongada al dispositivo invasivo:", "nav_ad_exposicion_prolongada", true))]),
-        F([rot("", "sigue"), C(30, fa("Uso de benzodiacepinas para sedación:", "nav_ad_benzodiacepinas", true)), C(26, fa("Presión del manguito < 20 cm³ de agua:", "nav_ad_presion_manguito", true)),
-          C(33, fa("Aspiraciones innecesarias:", "nav_ad_aspiraciones_innecesarias"))]),
-        F([rot("", "sigue"), C(30, fa("Circuitos del ventilador visiblemente sucios o en mal funcionamiento:", "nav_ad_circuitos_sucios", true)),
-          C(26, fa("Administración temprana de nutrición enteral:", "nav_ad_nutricion_enteral", true)),
-          C(33, fa("Uso de tubos endotraqueales con puertos de drenaje de secreciones subglóticas:", "nav_ad_drenaje_subglotico", true))]),
-        F([rot("", "sigue"), C(89, ["Otros: ", V(L.fx("nav_ad_otros"))])], 330),
-        F([C(11, [iafT("PEDIATRICOS", true, 11)], { medio: true }), C(30, fa("Sobrecarga de líquidos:", "nav_pe_sobrecarga_liquidos", true)),
-          C(26, fa("Circuitos del ventilador visiblemente sucios o en mal funcionamiento:", "nav_pe_circuitos_sucios", true)), C(33, fa("Minimizar sedación:", "nav_pe_minimizar_sedacion", true))], 700),
-        F([C(11, [iafT("NEONATOS", true, 12)], { medio: true }), C(30, fa("Higiene oral con calostro de la madre:", "nav_ne_calostro", true)),
-          C(26, fa("Presión del manguito < 20 cm³ de agua:", "nav_ne_presion_manguito")),
-          C(33, fa("Re-intubación utilizando CPAP nasal, ventilación con presión positiva no invasiva o cánula nasal de alto flujo posterior a la extubación", "nav_ne_reintubacion_cpap", true))], 760)]),
-      iafCierre(L, "navmi", { muestras: ["Secreción endotraqueal", "Lavado bronco alveolar", "Líquido pleural", "Tejido pulmonar", "Otro"], anchosLab: [31, 22, 47], medidasMin: 2, labOtro: "Otro",
-        rotuloInvestigador: "Nombre del investigador: ",
-        definicion: iafDefinicion(L, "navmi", esq, [{ rotulo: "Neumonía definida clínicamente", i: [1] },
-          { rotulo: "Neumonía con infección bacteriana o patógenos fúngicos filamentosos / Neumonía por virus, Legionella u otra bacteria", i: [2, 3] },
-          { rotulo: "Neumonía en inmunocomprometidos", i: [4] }]) })
-    ].join("");
-  },
-  // Infección del torrente sanguíneo asociada a CVC (página 105).
-  its_cvc(f, esq) {
-    const L = iafLector(f), C = iafC, F = iafF, V = iafV;
-    const fa = (r, id, salto = false) => [r, salto ? iafBR() : "  ", L.fsn(id)];
-    const disp = iafFilasTipo(L, L.lista("dispositivos"), ["CVC subclavia", "CVC yugular", "CVC femoral", "CVC de inserción periférica", "CVC transitorio o corta duración", "CVC de larga duración", "Catéter umbilical", "Otro"],
-      [40, 29, 31], [{ id: "fecha_colocacion", fecha: true }, { id: "fecha_retiro", fecha: true }], "Otro").map(fl => ({ ...fl, alto: 185 }));
-    const rot = (s, vm) => C(34, [iafT(s, true)], { vm });
-    const par2 = (vm, a, ida, b, idb) => F([rot("", vm), C(33, fa(a, ida, true)), C(33, fa(b, idb, true))]);
-    const ini = (s, a, ida, b, idb) => F([rot(s, "inicia"), C(33, fa(a, ida, true)), C(33, fa(b, idb, true))]);
-    return [
-      iafTitulo("FORMULARIO DE INVESTIGACIÓN PARA INFECCIONES DEL TORRENTE SANGUINEO ASOCIADA CVC", 17, 0),
-      iafPar([iafT("DISPOSITIVO INVASIVO:      ", true, IAF.titulo), L.ops(L.tx("its_via"), [["Arterial", "Arterial          "], ["Venoso", "Venoso"]])]),
-      iafTabla([F([C(40, ["Tipo de dispositivo invasivo"]), C(29, ["Fecha de colocación (d/m/año)"]), C(31, ["Fecha de retiro (d/m/año)"])], 185), ...disp]),
-      iafTitulo("FACTORES DE RIESGO RELACIONADOS AL PACIENTE", null, 0),
-      iafTabla([
-        F([C(25, fa("Comorbilidad", "its_comorbilidad")), C(38, fa("Índice de masa corporal > 40  ", "its_imc_mayor_40")), C(37, fa("Politraumatismo    ", "its_politraumatismo"))]),
-        F([C(25, fa("Neutropenia", "its_neutropenia")), C(38, fa("Grandes quemados    ", "its_grandes_quemados")), C(37, fa("Inmunosupresión   ", "its_inmunosupresion"))]),
-        F([C(63, fa("Infecciones cercanas o remotas al sitio de inserción", "its_infeccion_cercana")), C(37, ["Otro: ", V(L.fx("its_paciente_otro"))])]),
-        F([C(100, [iafT("        En caso de neonato", true)])]),
-        F([C(25, fa("Prematuridad", "its_neo_prematuridad")), C(26, fa("Macrosomía  ", "its_neo_macrosomia")), C(24, fa("Anomalías congénitas", "its_neo_anomalias_congenitas", true)),
-          C(25, fa("Corioamnionitis", "its_neo_corioamnionitis"))]),
-        F([C(25, fa("Ruptura de membrana > 18h", "its_neo_ruptura_membrana_18h", true)), C(26, fa("Bajo peso al nacer", "its_neo_bajo_peso", true)), C(49, ["Otros  ", V(L.fx("its_neo_otros"))])])]),
-      iafTitulo("FACTORES RELACIONADOS CON LA ATENCIÓN", null, 0),
-      iafTabla([
-        ini("ANTES DE LA INSERCIÓN", "Hospitalización prolongada previa colocación del CVC:", "its_an_hospitalizacion_prolongada", "Baño diario con clorhexidina a pacientes > 2 meses de edad:", "its_an_bano_clorhexidina"),
-        par2("sigue", "Colonización microbiana del paciente con MOMR:", "its_an_colonizacion_momr", "Higiene de manos antes de la inserción del catéter:", "its_an_higiene_manos"),
-        ini("DURANTE LA INSERCIÓN", "Personal capacitado y competente para realizar inserción:", "its_du_personal_capacitado", "Sitio de inserción adecuado:", "its_du_sitio_adecuado"),
-        par2("sigue", "Uso de clorhexidina alcohólica para preparación de piel:", "its_du_clorhexidina_alcoholica", "Uso de guía ultrasónica para inserción de catéter:", "its_du_guia_ultrasonica"),
-        par2("sigue", "Uso de barreras estériles durante la inserción:", "its_du_barreras_esteriles", "Uso de paquetes estériles de inserción de catéter (kits):", "its_du_kits_esteriles"),
-        ini("DESPUES DE LA INSERCIÓN (CUIDADO/MANTENIMIENTO)", "Relación enfermera: paciente adecuada:", "its_de_relacion_enfermera", "Deficiente cuidado del catéter:", "its_de_deficiente_cuidado"),
-        par2("sigue", "Uso de apósitos con clorhexidina para los CVC en > 2 meses:", "its_de_apositos_clorhexidina", "Duración prolongada del catéter:", "its_de_duracion_prolongada"),
-        par2("sigue", "Uso del catéter para administración de Nutrición parenteral:", "its_de_nutricion_parenteral", "Uso del catéter para transfusión sanguínea y/o derivados en pacientes pediátricos:", "its_de_transfusion_pediatricos"),
-        F([C(100, [iafT("  FACTORES ADICIONALES", true)])]),
-        F([C(34, fa("Uso de catéteres impregnados con antisépticos o antimicrobianos:", "its_ad_cateter_impregnado", true)), C(33, fa("CVC con más de 1 lumen:", "its_ad_mas_de_1_lumen"), { medio: true }),
-          C(33, fa("Retiro de catéteres no esenciales:", "its_ad_retiro_no_esenciales", true))]),
-        F([C(100, ["Otros: ", V(L.fx("its_atencion_otros"))])])]),
-      iafCierre(L, "its_cvc", { muestras: ["Sangre CVC", "Sangre periférica"], anchosLab: [25, 34, 41], medidasMin: 2,
-        definicion: iafDefinicion(L, "its_cvc", esq, [{ rotulo: " ITS primaria confirmada por laboratorio          ", i: [1] },
-          { rotulo: " ITS confirmada por laboratorio en pacientes con lesión de la barrera mucosa", i: [2] }]) })
-    ].join("");
-  },
-  // Infección del tracto urinario asociada a catéter urinario (página 106).
-  itu_cup(f, esq) {
-    const L = iafLector(f), C = iafC, F = iafF, V = iafV;
-    const fa = (r, id, salto = false) => [r, salto ? iafBR() : "  ", L.fsn(id)];
-    const fm = (r, id) => ["        ", iafM(L.fx(id) === "si"), iafT("     " + r)];   // en este formulario el factor es un solo círculo
-    const disp = iafFilasTipo(L, L.lista("dispositivos"), ["Catéter urinario permanente"], [40, 29, 31], [{ id: "fecha_colocacion", fecha: true }, { id: "fecha_retiro", fecha: true }]);
-    return [
-      iafTitulo("FORMULARIO DE INVESTIGACIÓN PARA INFECCIÓN DEL TRACTO URINARIO ASOCIADA A CÁTETER URINARIO", 15, 0),
-      iafTitulo("DISPOSITIVO INVASIVO", null, 200),
-      iafTabla([F([C(40, ["Tipo de dispositivo invasivo"]), C(29, ["Fecha de colocación (d/m/año)"]), C(31, ["Fecha de retiro (d/m/año)"])]), ...disp]),
-      iafTitulo("FACTORES DE RIESGO RELACIONADOS AL PACIENTE", null, 260),
-      iafTabla([
-        F([C(26, fm("Sexo femenino", "itu_sexo_femenino")), C(29.5, fm("Edad avanzada", "itu_edad_avanzada")), C(44.5, fm("Historia de ITU previas", "itu_itu_previas"))]),
-        F([C(26, fm("Comorbilidades", "itu_comorbilidades")), C(74, fm("Traumatismo uretral", "itu_traumatismo_uretral"))]),
-        F([C(100, fm("Creatinina mayor de 2 mg/dl al momento de la inserción", "itu_creatinina_mayor_2"))]),
-        F([C(100, ["        Otros: ", V(L.fx("itu_paciente_otros"))])]),
-        F([C(26, [iafT("En caso de", true), iafBR(), iafT("neonato", true)], { vm: "inicia", centro: true }), C(29.5, fm("Prematuridad", "itu_neo_prematuridad")), C(44.5, fm("Bajo peso al nacer", "itu_neo_bajo_peso"))]),
-        F([C(26, [], { vm: "sigue" }), C(29.5, fm("Anomalías congénitas", "itu_neo_anomalias_congenitas")), C(44.5, fm("Inmadurez del Sistema inmunológico", "itu_neo_inmadurez_inmunologica"))]),
-        F([C(26, [], { vm: "sigue" }), C(74, ["        ", iafM(!!L.fx("itu_neo_otro")), "     Otro  ", V(L.fx("itu_neo_otro"))])])]),
-      iafTitulo("FACTORES RELACIONADOS CON LA ATENCIÓN", null, 260),
-      iafTabla([
-        F([C(34, fa("Técnica apropiada para la inserción del catéter:", "itu_tecnica_apropiada")), C(31, fa("Uso justificado del catéter", "itu_uso_justificado", true)), C(35, fa("Duración prolongada del catéter", "itu_duracion_prolongada", true))], 430),
-        F([C(34, fa("Higiene de manos antes de la inserción:", "itu_higiene_manos")), C(31, fa("Cuidado adecuado en el mantenimiento del catéter", "itu_cuidado_mantenimiento", true)),
-          C(35, fa("Instalación traumática del catéter", "itu_instalacion_traumatica", true))], 600),
-        F([C(34, fa("Uso del sistema de drenaje abierto:", "itu_drenaje_abierto", true)), C(31, fa("Irrigación continua del catéter", "itu_irrigacion_continua", true)), C(35, ["Otros: ", V(L.fx("itu_atencion_otros"))])], 430)]),
-      iafCierre(L, "itu_cup", { muestras: ["Orina"], anchosLab: [19.5, 36.5, 44], medidasMin: 4, antibiogramaEnTitulo: false, comentarios: true, antes: 260, altoDefinicion: 560,
-        definicion: iafDefinicion(L, "itu_cup", esq, [{ rotulo: "ITUS asociada a catéter urinario        ", i: [1] }, { rotulo: "ITUS no asociada a catéter urinario          ", i: [2] },
-          { rotulo: "ITU asintomática con infección torrente sanguíneo       ", i: [3] }, { rotulo: " Otras infecciones del sistema urinario", i: [4] }]) })
-    ].join("");
-  },
-  // Infección de sitio quirúrgico (página 107).
-  isq(f, esq) {
-    const L = iafLector(f), C = iafC, F = iafF, V = iafV;
-    const fa = (r, id, salto = false) => [r, salto ? iafBR() : "  ", L.fsn(id)];
-    return [
-      iafTitulo("FORMULARIO DE INVESTIGACIÓN PARA INFECCIÓN DE SITIO QUIRÚRGICO", 15, 0),
-      iafTitulo("GENERALIDADES DE LA CIRUGIA", null, 200),
-      iafTabla([
-        F([C(100, ["Cirugía realizada: ", V(L.tx("isq_cirugia_realizada"))])], 400),
-        F([C(100, ["Clasificación de la cirugía:    ", L.ops(L.tx("isq_clasificacion_cirugia"), [["Limpia", "Limpia    "], ["Limpia contaminada", "Limpia contaminada    "], ["Contaminada", "Contaminada      "], ["Sucia", "Sucia"]])])]),
-        F([C(49.5, ["Fecha de cirugía: ", V(L.fecha("isq_fecha_cirugia"))]), C(25, ["Hora de inicio: ", V(L.tx("isq_hora_inicio"))]), C(25.5, ["Hora de finalización: ", V(L.tx("isq_hora_finalizacion"))])], 400),
-        F([C(49.5, ["Indicación de la cirugía: ", L.ops(L.tx("isq_indicacion"), [["Urgencia", "Urgencia      "], ["Electiva", "Electiva"]])]), C(25, ["ASA ≥ 3:  ", L.sn("isq_asa_gte_3")]), C(25.5, ["Implantes:  ", L.sn("isq_implantes")])], 400),
-        F([C(23, ["Profilaxis antibiótica:", iafBR(), L.sn("isq_profilaxis")]), C(26.5, ["Antibiótico administrado: ", V(L.tx("isq_antibiotico"))]),
-          C(25, ["Dosis y número de dosis: ", V(L.tx("isq_dosis"))]), C(25.5, ["Hora de administración: ", V(L.tx("isq_hora_administracion"))])], 430)]),
-      iafTitulo("FACTORES DE RIESGO RELACIONADOS AL PACIENTE", null, 200),
-      iafTabla([
-        F([C(33, fa("Edad:", "isq_edad")), C(33.5, fa("Obesidad:", "isq_obesidad")), C(33.5, fa("Inmunosupresión:", "isq_inmunosupresion"))], 250),
-        F([C(33, fa("Rasurado en casa:", "isq_rasurado_casa")), C(33.5, fa("Foco infeccioso a distancia:", "isq_foco_distancia")), C(33.5, fa("Tabaquismo:", "isq_tabaquismo"))], 250),
-        F([C(33, fa("Prematuridad (neonatos):", "isq_prematuridad")), C(33.5, ["Índice quirúrgico: ", V(L.fx("isq_indice_quirurgico"))]), C(33.5, ["Otros: ", V(L.fx("isq_paciente_otros"))])], 250)]),
-      iafTitulo("FACTORES RELACIONADOS CON LA ATENCIÓN", null, 200),
-      iafTabla([
-        F([C(52, fa("Uso de podadora o tijera:        ", "isq_podadora_tijera")), C(48, fa("Tiempo de admisión de 24 horas o más:", "isq_admision_24h"))], 290),
-        F([C(52, fa("Adecuada profilaxis antibiótica:", "isq_profilaxis_adecuada")), C(48, fa("Prolongación de profilaxis antibiótica:", "isq_profilaxis_prolongada"))], 290),
-        F([C(52, fa("Tiempo de cirugía prolongado:", "isq_cirugia_prolongada")), C(48, fa("Temperatura corporal ≤ 36.4°C:", "isq_temperatura_baja"))], 290),
-        F([C(52, fa("Reintervención:", "isq_reintervencion")), C(48, fa("Glicemia post quirúrgica ≥ 200 mg/dl:", "isq_glicemia_200"))], 290),
-        F([C(52, fa("Adecuada preparación antiséptica de la piel:", "isq_preparacion_piel")), C(48, fa("Transfusión de sangre:", "isq_transfusion"))], 290),
-        F([C(52, ["Otros: ", V(L.fx("isq_atencion_otros"))]), C(48)], 290)]),
-      iafCierre(L, "isq", { muestras: ["Secreción", "Tejido", "Líquido"], anchosLab: [28, 27, 45], medidasMin: 3, labOtro: "Líquido", comentarios: true, antes: 200, altoDefinicion: 280,
-        definicion: iafDefinicion(L, "isq", esq, [{ rotulo: "  Superficial          ", i: [1] }, { rotulo: "  Profundo              ", i: [2] }, { rotulo: "  Órgano espacio", i: [3] }]) })
-    ].join("");
-  },
-  // Otras IAAS no asociadas a dispositivos invasivos (página 108).
-  otras(f, esq) {
-    const L = iafLector(f), C = iafC, F = iafF, V = iafV;
-    const fa = (r, id, salto = false) => [r, salto ? iafBR() : "  ", L.fsn(id)];
-    const nut = L.fx("otr_estado_nutricional").toLowerCase();
-    return [
-      iafTitulo("FORMULARIO DE INVESTIGACIÓN PARA OTRAS IAAS NO ASOCIADAS A DISPOSITIVOS INVASIVOS", 13, 0),
-      iafTitulo("FACTORES DE RIESGO RELACIONADOS AL PACIENTE", 15, 200),
-      iafPar([], { antes: 60, alto: 12 }),
-      iafTabla([
-        F([C(33, fa("Inmunosupresión:", "otr_inmunosupresion")), C(33.5, fa("Patología basal:", "otr_patologia_basal")), C(33.5, fa("Tabaquismo:", "otr_tabaquismo"))], 300),
-        F([C(33, fa("Enfermedad crónica debilitante:", "otr_enfermedad_cronica", true)), C(33.5, fa("Edad extrema:", "otr_edad_extrema", true)),
-          C(33.5, ["Estado nutricional:", iafBR(), iafM(nut.includes("bajo")), "Bajo peso              ", iafM(nut.includes("obes")), "Obesidad"])], 430),
-        F([C(33, fa("Prematuridad:", "otr_prematuridad")), C(33.5, fa("Bajo peso al nacer:", "otr_bajo_peso_nacer")), C(33.5)], 300),
-        F([C(100, ["Otros: ", V(L.fx("otr_paciente_otros"))])], 260)]),
-      iafCierre(L, "otras", { muestras: ["Sangre periférica", "Sangre CVC", "Orina", "Líquido pleural", "Líquido cefalorraquídeo", "Líquido sinovial", "Tejido", "Secreción endotraqueal", "Secreción de sitio Qx", "Otra"],
-        anchosLab: [32, 28, 40], medidasMin: 4, labOtro: "Otra", antibiogramaEnTitulo: false, comentarios: true, antes: 360, altoDefinicion: 460,
-        definicion: [V(L.tx("definicion_caso"))] })
-    ].join("");
-  }
-};
 // Edad y días intrahospitalarios como iaas408_calcular().
 function iafCalcular(f0) {
   const f = structuredClone(f0), d = v => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
@@ -2161,25 +1921,22 @@ function iafCalcular(f0) {
   if (nac != null && ref != null && ref >= nac) { const dias = Math.round((ref - nac) / 86400000); f.edad = dias < 30 ? dias + " días" : dias < 365 ? Math.floor(dias / 30) + " meses" : Math.floor(dias / 365.25) + " años"; }
   return f;
 }
-// Las hojas de una infección: la general y la del formulario específico, como el Word.
+// Una infección: formulario general y, en hoja aparte, el de su tipo con firma y pie.
 function iafHojas(c, r) {
-  const f = iafCalcular(r.ficha || {}), esq = c.esquema, form = IA_FORMS.includes(f.formulario) ? f.formulario : null;
-  const ahora = new Date(), d2 = x => String(x).padStart(2, "0");
-  const pie = `<p class="iaf-pie">${esc(c.instalacion && c.instalacion.nombre ? c.instalacion.nombre + " · " : "")}Impreso desde EPICSSCH sin conexión el ${d2(ahora.getDate())}/${d2(ahora.getMonth() + 1)}/${ahora.getFullYear()} ${d2(ahora.getHours())}:${d2(ahora.getMinutes())}${Estado.entrevistador ? " por " + esc(Estado.entrevistador) : ""} · ficha ${esc(String(r.uuid || "").slice(0, 8))} · Resolución 408 de 14-mar-2025, G.O. 30243-C</p>`;
-  const firma = iafPar(["Firma del investigador: ______________________________          Sello: ____________________"], { antes: 260 });
-  const hojas = [`<div class="iaf-hoja"><div class="iaf-cont">${iafGeneral(f, esq)}${form ? "" : firma}${pie}</div></div>`];
-  if (form) hojas.push(`<div class="iaf-hoja"><div class="iaf-cont">${IAF_FORMS[form](f, esq)}${firma}${pie}</div></div>`);
-  return { hojas, form };
-}
-// Una hoja cuyo contenido no cabe en la carta (un nombre largo, muchas muestras) se
-// reduce lo justo para que no se parta en dos al imprimir: el Word tampoco se parte.
-function iafAjustar() {
-  const util = (11 - 0.85 - 0.5) * 96;
-  document.querySelectorAll(".iaf-cont").forEach(x => { x.style.zoom = ""; const h = x.offsetHeight; if (h > util) x.style.zoom = (Math.floor(util / h * 1000) / 1000).toString(); });
+  const f = iafCalcular(r.ficha || {}), form = IA_FORMS.includes(f.formulario) ? f.formulario : null, secs = iaSecciones(c, form);
+  const ahora = new Date(), d2 = x => String(x).padStart(2, "0"), inst = c.instalacion || {};
+  const fuente = iafTxt(f.fecha_ingreso_fuente);
+  const firma = `<div class="iaf-fin"><table class="iaf-t iaf-firma"><colgroup><col><col><col></colgroup><tr><td>Firma del investigador: </td><td>Sello: </td><td>Fecha de la firma: </td></tr></table>
+    <p class="iaf-pie">Instalación: ${esc(iafTxt(inst.nombre))}${inst.codigo ? ` (${esc(inst.codigo)})` : ""}${iafTxt(f.sala_dispositivo) ? ". Unidad donde ocurrió: " + esc(f.sala_dispositivo) : ""}${iafTxt(f.tipo_sala) ? ". Tipo de sala: " + esc(f.tipo_sala) : ""}${fuente === "Calculada" ? ". La fecha de ingreso es calculada (inicio de síntomas menos días intrahospitalarios)" : fuente === "SISVIG" ? ". La fecha de ingreso se tomó del SISVIG" : ""}.</p>
+    <p class="iaf-pie">Formulario según la Resolución 408 de 14 de marzo de 2025 del Ministerio de Salud (Gaceta Oficial 30243-C). Impreso sin conexión con EPICSSCH el ${d2(ahora.getDate())}/${d2(ahora.getMonth() + 1)}/${ahora.getFullYear()} a las ${d2(ahora.getHours())}:${d2(ahora.getMinutes())}${Estado.entrevistador ? " por " + esc(Estado.entrevistador) : ""}. Ficha ${esc(String(r.uuid || "").slice(0, 8))}, esquema ${esc(c.esquema.version || "")}.</p></div>`;
+  const gen = IAF_ENCABEZADO.map(t => `<p class="iaf-e">${esc(t)}</p>`).join("") + secs.filter(s => s.bloque === "general").map(s => iafSeccion(s, f, form)).join("");
+  if (!form) return { form, hojas: [`<div class="iaf-hoja">${gen}<p class="iaf-s" style="color:#9A3412">TIPO DE IAAS SIN DEFINIR: falta elegir el formulario específico en la ficha.</p><p class="iaf-s">DATOS DEL INVESTIGADOR</p>${iafCeldas([
+    { et: "Nombre del investigador", val: iafTxt(f.investigador) }, { et: "Cargo", val: iafTxt(f.investigador_cargo) }, { et: "Fecha", val: iafFecha(f.fecha_investigacion) }])}${firma}</div>`] };
+  return { form, hojas: [`<div class="iaf-hoja">${gen}</div>`, `<div class="iaf-hoja"><p class="iaf-tit">${esc(IAF_TITULOS[form])}</p>${secs.filter(s => s.bloque !== "general").map(s => iafSeccion(s, f, form)).join("")}${firma}</div>`] };
 }
 function iaPaginaCarta(si) {
   let st = document.getElementById("ia_page");
-  if (si && !st) { st = document.createElement("style"); st.id = "ia_page"; st.textContent = `@page{size:${IAF.pag};margin:${IAF.margen}}`; document.head.appendChild(st); }
+  if (si && !st) { st = document.createElement("style"); st.id = "ia_page"; st.textContent = "@page{size:8.5in 11in;margin:.6in .65in}"; document.head.appendChild(st); }
   if (!si && st) st.remove();
 }
 // Imprime la infección abierta o, con `todas`, todas las del mismo ingreso.
@@ -2190,11 +1947,10 @@ function pantallaIaImp(c, r) {
   $("#app").innerHTML = `<div class="card no-print"><div class="btns" style="margin-top:0"><button class="btn" id="btn_ia_imp_volver" type="button">← Volver a la ficha</button>
       <button class="btn pri" id="btn_ia_imp" type="button">Imprimir / guardar PDF</button></div>
     <h1>Formulario oficial de IAAS para imprimir</h1>
-    <p class="small muted">${plural(lista.length, "infección", "infecciones")}, ${plural(hojas.length, "hoja", "hojas")} en papel carta: el formulario general y el del tipo de IAAS, como los de la Resolución 408. Sale lo que está en pantalla, aunque no esté guardado. Para el PDF elija «Guardar como PDF» como impresora, papel Carta y escala al 100 %. En iPhone o iPad, en la ventana de impresión toque Compartir y luego Guardar en Archivos.</p>
+    <p class="small muted">${plural(lista.length, "infección", "infecciones")}, en papel carta: el formulario general y, en hoja aparte, el del tipo de IAAS. Es el mismo formato del Word que emite EPICSSCH. Los de neumonía y catéter venoso pueden ocupar tres páginas. Sale lo que está en pantalla, aunque no esté guardado. Para el PDF elija «Guardar como PDF» como impresora, papel Carta y escala al 100 %. En iPhone o iPad, en la ventana de impresión toque Compartir y luego Guardar en Archivos.</p>
     ${sinTipo ? `<div class="aviso warn">${sinTipo === 1 ? "Una infección no tiene" : sinTipo + " infecciones no tienen"} el tipo de IAAS elegido: sale solo el formulario general.</div>` : ""}
     <div class="aviso info">La hoja lleva el nombre y la identificación del paciente. Entréguela solo a quien corresponda y no la deje guardada en carpetas compartidas.</div></div>
     <div class="iaf-vista">${hojas.join("")}</div>`;
-  iafAjustar();
   $("#btn_ia_imp_volver").onclick = () => { Estado.iaImp = false; iaPaginaCarta(false); pintar(); window.scrollTo(0, 0); };
   $("#btn_ia_imp").onclick = () => window.print();
   return true;
