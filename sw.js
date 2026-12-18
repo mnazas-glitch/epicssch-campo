@@ -1,9 +1,9 @@
-// EPICSSCH Campo: deja la página guardada en el equipo para abrirla sin internet.
+// EPICSSCH Campo (dirección vieja): desde el 18-dic-2026 solo muestra el aviso de mudanza al portal.
 // Cambie VERSION en cada publicación: así el equipo toma la página nueva.
 // Las copias de este sitio y las del otro (Campo y Formularios comparten dirección) llevan
 // prefijos distintos: cada uno borra solo las suyas.
 const PREFIJO = "campo-";
-const VERSION = "campo-1.5.3";
+const VERSION = "campo-aviso-1";
 const ARCHIVOS = ["./", "index.html", "manifest.webmanifest", "icono-180.png", "icono-192.png", "icono-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => {

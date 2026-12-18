@@ -1,4 +1,7 @@
-# EPICSSCH Campo
+# EPICSSCH Campo (dirección vieja)
+
+**Desde el 18-dic-2026 la aplicación vive en el portal:** https://mnazas-glitch.github.io/epicssch-portal-xei2a/campo/
+Esta dirección solo muestra el aviso de mudanza y lleva a la nueva.
 
 Tablero de campo sin conexión del Departamento de Epidemiología Regional de Chiriquí
 (Caja de Seguro Social, Panamá): entrevista de casos y controles en investigación de brotes, y
